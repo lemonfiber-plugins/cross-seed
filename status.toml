@@ -1,0 +1,15 @@
+# What this repository implements, one row per requirement (OPS-R74).
+#
+# `done` means the requirement is met in full by what is here, `partial` that this
+# repository holds its part and the rest lives elsewhere, `open` that nothing here
+# meets it yet. The release gate and the no-stubs gate read this file; a pull
+# request that changes whether a requirement is met changes its row.
+#
+# The contract `torrent.crossseed@1` is the core's; this adapter fills it in front of cross-seed.
+
+requirement = [
+  { id = "ARCH-R523", state = "open" },
+  { id = "ARCH-R524", state = "open" },
+  { id = "ARCH-R525", state = "open" },
+  { id = "ARCH-R532", state = "open" },
+]
