@@ -1,0 +1,6 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "cross-seed's ping, asked of a fresh daemon from the pinned image started from the plugin's own config.js: OK, so the daemon read that configuration, found it valid and opened its listener.",
+  "request": {"method": "GET", "path": "/api/ping"},
+  "response": {"status": 200, "body_starts_with": "OK"}
+}

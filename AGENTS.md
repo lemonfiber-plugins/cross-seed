@@ -1,4 +1,4 @@
-# AGENTS.md — lemonfiber-plugins/template
+# AGENTS.md — lemonfiber-plugins/cross-seed
 
 > **Start at the roadmap and board on [lemonfiber.app](https://lemonfiber.app),
 > rendered from the report of where every unreleased version stands. Then the
@@ -9,70 +9,54 @@
 
 ## What this repo is
 
-The plugin an author copies, and the **canonical home of the CI harness**.
-`lemonfiber-plugins/komga`, `lemonfiber-plugins/uptime-kuma`, `lemonfiber-plugins/plex` and the
-catalogue `lemonfiber/lemonfiber-plugins` carry
-byte-identical copies of `.github/reader/`, and the ones with a `harness` job fail
-when their copy drifts from this one. Change the harness here, then copy it out;
-changing it there fails.
-
-The plugin itself describes Kavita, and it describes something real on purpose:
-`F10-R7` asks for a template that validates and proves *unmodified*, and a
-template whose proofs are invented teaches an author to invent proofs.
-
-`bundled-part/` is the variant a first-party part of the stack starts from: one
-service, no adapter and no Python, its CI spec's `first-party-plugin` workflow.
-It describes SABnzbd as the stack carries it. `docs/development.md` says what a
-part's repository takes from it.
-
-`built-part/` is the variant for a part whose image lemonfiber builds from its
-upstream's, published and pinned by spec's `first-party-image` workflow. It
-describes Door, built from Caddy with the file capability taken off its binary.
+cross-seed as a first-party lemonfiber plugin: `plugin.toml` and the adapter that
+speaks the `torrent.crossseed@1` contract in front of cross-seed. A pass that adds is
+asked of cross-seed's API; a dry run is asked of the rehearsal instance beside it.
+What a pass decided is read from cross-seed's own record, `cross-seed.db`, read-only,
+and from the results cross-seed posts the adapter. The adapter is the Rust crate at the
+root, built on `lemonfiber-adapter-kit` from the core at the commit `Cargo.toml` pins,
+into the image the `Dockerfile` builds. `release.yml` publishes that image from every
+commit on `main` and from the train's tag. The
+[bundle contract](https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/bundle.md)
+says how the catalogue pins this repository and how lemonfiber carries it.
 
 ## The rules you cannot break
 
-- **Nothing here executes.** A plugin is declarative data (`F3-R1`), and
-  contributed code is never run, under any opt-in (`F3-R6`). The Python under
-  `.github/reader/` is CI harness and is not part of what an operator installs:
-  it fetches the lemonfiber release `targets.toml` names, or builds the commit
-  of `main` it names, and asks it.
-- **The plugin is `plugin.toml` and `fixtures/`.** Proofs, claims and
-  contributions live in the manifest, not beside it: an installer reads one file,
-  and something the installer never reads cannot be what `F3-R4` refuses an
-  install over.
-- **The image is named by digest** (`F3-R8`). Moving the pin means re-recording
-  every fixture against the new image in the same change.
-- **A proof asserts a body, never only a status.** Docker's port proxy accepts
-  before anything inside is listening. The one exception is a refusal: a `401`
-  is not something a port proxy can produce.
-- **A proof that could not be run is unproven** (`F3-R5`), never a pass, and
-  no declaration excuses it (`F10-R16`). Failing as declared is its own
-  verdict, written apart from passed and failed and never counted as passed
-  (`F10-R13`).
-- **Sonar's ignores live in the SonarCloud project, never in a file here.**
-  Automatic analysis reads no issue ignore from the repository, so a repository
-  made from this one needs `docker:S8431` ignored on `**/Dockerfile*` in its
-  project's settings: every image is named by tag and digest (ADR-0025).
-- **No field beyond the contract's set.** A manifest carrying one is refused by
-  name rather than ignored (`ARCH-R84`).
-- **The format is lemonfiber's to describe, and nothing here describes it.**
-  `reader.py` carries no list of tables, fields, kinds, closed sets or capability
-  names, and decides no verdict: `F10-R2` forbids a second description of the
-  format, and every verdict CI reports is `lemonfiber plugin claims`'s own.
-
-## Checks
-
-```
-just ci
-```
-
-Every gate CI runs over the contents of this repository, in CI's order. The jobs
-it leaves out are named in the `justfile` beside the recipe, with what covers
-each. `just` lists the recipes it is made of.
-
-`proofs.json` is generated and committed; CI fails when the committed one is not
-what the run would write. `reader.py proofs` writes it on every run.
-
-## Before you open a PR
-
-`just ci` turns this clone's git hooks on as its first step.
+- **The plugin id is the service's id** (`ARCH-R266`).
+- **cross-seed's record is read, never written.** `cross-seed.db` is in write-ahead log
+  mode; it is opened through a `mode=ro` URI, never `immutable`, which would skip the
+  log. A record that cannot be opened read-only is a cross-seed that is not running, and
+  the adapter answers it unavailable. `fixtures/record/` is the record the pinned
+  cross-seed wrote; the tests read it, and write into a copy as cross-seed would.
+- **A dry run adds nothing to the torrent client.** It is asked of the rehearsal
+  instance, which reaches the client `readonly:` and saves what it finds instead of
+  adding it, linking nothing.
+- **What is handed is written beside the configuration, never into it.** `use_client`
+  and `use_indexers` keep what was last handed owner-only in the adapter's configuration
+  directory and write `lemonfiber.json` into each instance's from it whole, owner-only;
+  `config.js` spreads that file last, so what the operator sets there by hand stands
+  until lemonfiber hands the same key. cross-seed reads its configuration only as it
+  starts, so a file written anew answers `on-restart`, one already holding it
+  `unchanged`, and a dry run writes nothing.
+- **Every result cross-seed posts proves itself with the token in its path**, the
+  `token` the core writes to the adapter's `upstream.json`, read again for each post and
+  compared in constant time before the body is read; while there is none, every post is
+  refused. The
+  body is read up to `LARGEST`; one that does not parse, names more than `HASHES_MOST`
+  info hashes or trackers, an info hash that is not 40 or 64 hex digits, or a name,
+  tracker or result longer than `NAME_LONGEST` or a path longer than `PATH_LONGEST` is
+  refused whole, never cut short; and at most `MOST`
+  outcomes are held for each instance, kept owner-only in the adapter's configuration
+  directory.
+- **Its starting files are under `config/cross-seed/`** (`ARCH-R271`), and carry
+  cross-seed's key as the minted secret `upstream-key`.
+- **Every service declares `reaches` and `asks_for`** (`ARCH-R270`).
+- **No Python here.** The reader is spec's `first-party-plugin` workflow's.
+- **No `unwrap`, `expect`, `panic` or indexing** outside tests. The lints in
+  `Cargo.toml` are the core's.
+- **The core's crates move with the train.** The `rev` in `Cargo.toml` is the core
+  commit `targets.toml` names, the same for every `lemonfiber-*` crate.
+- **Moving cross-seed's digest** means taking `fixtures/record/` again from the new
+  image where its record changed, and recording every response again against it in the
+  same change; `build.rs` reads `RELEASE` and `DIGEST` from `plugin.toml`, their one
+  home.
