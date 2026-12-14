@@ -1,0 +1,18 @@
+{
+  "lemonfiber": "c013b669db6dbb515b190bd60b536c36de38f95c",
+  "against": "recordings",
+  "proofs": [
+    {
+      "id": "cross-seed.answers",
+      "kind": "proof",
+      "outcome": "passed",
+      "detail": ""
+    },
+    {
+      "id": "cross-seed.guarded",
+      "kind": "proof",
+      "outcome": "passed",
+      "detail": ""
+    }
+  ]
+}
