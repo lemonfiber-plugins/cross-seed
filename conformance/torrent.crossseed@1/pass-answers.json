@@ -1,0 +1,15 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "The pass the case before started, read back from the rehearsal's record: a dry run still running when read, with no indexer to search.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/pass", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {
+      "dry_run": true,
+      "ended": null,
+      "indexers": [],
+      "started": 1797327162
+    }
+  }
+}

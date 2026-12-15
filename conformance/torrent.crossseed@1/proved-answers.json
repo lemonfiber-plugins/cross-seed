@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "cross-seed has added nothing yet, so there is no matched item to search again and the adapter answers none.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/proved", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "body_starts_with": "null"
+  }
+}

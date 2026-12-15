@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "The rehearsal's record holds no decision for that pass, which had no indexer to search, so the adapter answers no match.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/matches", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": []
+  }
+}

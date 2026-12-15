@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::{Http, Method};
+use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
     CredentialTaken, CrossSeedAsked, CrossSeedLink, CrossSeedMatch, CrossSeedStarted,
     CrossSeeding as _, Failure, IndexerAnswered, IndexerCredential, MatchDecision, MatchedItem,
@@ -228,7 +229,7 @@ async fn a_pass_runs_until_the_record_says_the_job_ran_and_names_how_each_indexe
         running
             .as_ref()
             .map(|pass| (pass.started, pass.ended, pass.dry_run)),
-        Some((1_800_000_000, None, false))
+        Some((Instant::from_seconds(1_800_000_000), None, false))
     );
     assert_eq!(
         running.map(|pass| pass
