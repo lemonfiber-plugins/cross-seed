@@ -1,0 +1,13 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "The adapter answers the link directory it writes into cross-seed's configuration, and no source yet: cross-seed's record holds no save path of a torrent client, because none is handed to it.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/paths", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {
+      "link_directory": "/data/downloads/cross-seed",
+      "sources": []
+    }
+  }
+}

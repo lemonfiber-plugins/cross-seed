@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "A dry run of handing it the case's qBittorrent: the configuration each instance would read differs from what it holds, so the adapter answers that it takes hold on restart, and writes nothing.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/use_client", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": "on-restart"
+  }
+}
