@@ -1,0 +1,6 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "cross-seed's status, asked of a fresh daemon from the pinned image by a caller presenting no key: refused before anything is answered, as every route but the ping is.",
+  "request": {"method": "GET", "path": "/api/status"},
+  "response": {"status": 401, "body_starts_with": "Specify the API key in an X-Api-Key header or an apikey query param."}
+}
