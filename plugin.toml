@@ -2,7 +2,9 @@
 # cross-seed, which the bundle offers and does not ship. The adapter this repository
 # builds speaks lemonfiber's torrent.crossseed contract in front of it: it reads
 # cross-seed's record read-only, asks its API with the key lemonfiber minted, and hears
-# what cross-seed does with each match from the results it posts.
+# what cross-seed does with each match from the results it posts. A dry run is asked of
+# a second cross-seed beside it, held inside the stack, which saves what it matches and
+# adds nothing.
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
 
@@ -35,11 +37,55 @@ config_path = "/config"
 takes_data  = true
 user_mode   = "uid"
 
+[[service]]
+id          = "cross-seed-rehearsal"
+name        = "cross-seed rehearsal"
+image       = "ghcr.io/cross-seed/cross-seed"
+digest      = "sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967"
+tag         = "6.13.10"
+listens     = 2468
+args        = ["daemon"]
+health      = { kind = "http", path = "/api/ping", timeout_s = 60 }
+criticality = "optional"
+memory_mib  = 300
+config_path = "/config"
+takes_data  = true
+data_ro     = true
+user_mode   = "uid"
+network     = { internal = true }
+
+[[service]]
+id            = "cross-seed-adapter"
+name          = "cross-seed adapter"
+image         = "ghcr.io/lemonfiber-plugins/cross-seed"
+digest        = "sha256:4a8d4e3753ee322385122132a0817acd347c7077d77c3cf1bca40b47db77034f"
+tag           = "main-e1d5530ec65d"
+criticality   = "enhancing"
+reaches       = ""
+asks_for      = "Nothing beyond this machine. It answers lemonfiber's torrent.crossseed contract in front of cross-seed, beside it: it writes the torrent client and the indexers lemonfiber hands it into cross-seed's configuration, asks cross-seed over its API with the key lemonfiber minted, reads cross-seed's record read-only, and hears what cross-seed does with each match from the results it posts."
+config_path   = "/config"
+listens       = 8080
+speaks        = ["torrent.crossseed@1"]
+provides      = ["torrent.crossseed"]
+fronts        = "cross-seed"
+shares_config = "/cross-seed"
+rehearsal     = { service = "cross-seed-rehearsal", at = "/rehearsal" }
+takes_data    = true
+data_ro       = true
+user_mode     = "uid"
+upstream      = { api_key = { secret = "upstream-key" }, token = { secret = "results-token" } }
+
 [[secret]]
 id     = "upstream-key"
 of     = "cross-seed"
 minted = true
 why    = "The key cross-seed answers its API to, which the adapter in front of it presents"
+
+[[secret]]
+id     = "results-token"
+of     = "cross-seed-adapter"
+minted = true
+why    = "The token in the address each cross-seed posts what it did with a match to, which the adapter hears only with it"
 
 [[proof]]
 id      = "cross-seed.answers"
