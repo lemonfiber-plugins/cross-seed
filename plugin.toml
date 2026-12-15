@@ -18,7 +18,7 @@ description = "Seeds the same release on other trackers from the files already o
 without_it  = "Each release seeds only on the tracker it came from"
 upstream    = "https://github.com/cross-seed/cross-seed"
 license     = "Apache-2.0"
-forms       = ["dl", "full"]
+forms       = ["dl", "hunt", "tv", "movies", "music", "books", "auto", "full"]
 
 [[service]]
 id          = "cross-seed"
@@ -48,6 +48,8 @@ args        = ["daemon"]
 health      = { kind = "http", path = "/api/ping", timeout_s = 60 }
 criticality = "optional"
 memory_mib  = 300
+reaches     = ""
+asks_for    = "Nothing beyond this machine. On a network with no way out, it answers a dry run against the files already on disk, which it reads and never writes, so nothing it matches is injected."
 config_path = "/config"
 takes_data  = true
 data_ro     = true
