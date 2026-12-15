@@ -24,6 +24,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use lemonfiber_adapter_kit::shared::{Shared, SharedName};
 use lemonfiber_ports::http::{Http, Method, Request, Response};
+use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
     Credential, CredentialTaken, CrossSeedAsked, CrossSeedClient, CrossSeedCredentials,
     CrossSeedIndexer, CrossSeedIndexers, CrossSeedLink, CrossSeedMatch, CrossSeedPass,
@@ -513,8 +514,8 @@ impl CrossSeeding for CrossSeed {
             })
             .collect();
         Ok(Some(CrossSeedPass {
-            started: kept.started,
-            ended: kept.ended,
+            started: instant(kept.started),
+            ended: kept.ended.map(instant),
             dry_run: kept.dry_run,
             indexers,
         }))
@@ -618,6 +619,11 @@ fn now() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
         })
+}
+
+/// `seconds` since the Unix epoch as an instant, the epoch where it is before it.
+fn instant(seconds: i64) -> Instant {
+    Instant::from_seconds(u64::try_from(seconds).unwrap_or_default())
 }
 
 /// `pairs` as a form body is encoded.
