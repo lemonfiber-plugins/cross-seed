@@ -38,6 +38,13 @@ says how the catalogue pins this repository and how lemonfiber carries it.
   until lemonfiber hands the same key. cross-seed reads its configuration only as it
   starts, so a file written anew answers `on-restart`, one already holding it
   `unchanged`, and a dry run writes nothing.
+- **How cross-seed matches and links is the adapter's.** `lemonfiber.json` sets it for
+  both instances over whatever `config.js` says: `partial` matching, hardlinks only, every
+  piece checked before a match seeds, and nothing resumed short of complete, so a match
+  that lacks a piece stays paused and nothing is downloaded. A match of the item's sizes under
+  other names or folders and a match the torrent adds small files to are near-misses, a match of some of
+  the files a partial, and neither is counted among the matches. Exclusions stay the
+  operator's, set by hand as `config.js`'s `blockList`.
 - **Every result cross-seed posts proves itself with the token in its path**, the
   `token` the core writes to the adapter's `upstream.json`, read again for each post and
   compared in constant time before the body is read; while there is none, every post is

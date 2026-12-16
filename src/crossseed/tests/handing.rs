@@ -107,6 +107,11 @@ async fn the_client_and_the_indexers_handed_are_told_each_instance_and_hold_once
     assert_eq!(
         told(&directory.0),
         Some(json!({
+            "matchMode": "partial",
+            "linkType": "hardlink",
+            "skipRecheck": false,
+            "autoResumeMaxDownload": 0,
+            "includeNonVideos": true,
             "torrentClients": ["qbittorrent:http://lemon:defghijklmnopq@torrent:8080/"],
             "useClientTorrents": true,
             "dataDirs": [],

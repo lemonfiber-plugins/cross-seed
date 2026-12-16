@@ -61,6 +61,11 @@ fn cross_seed_adds_to_the_client_and_links_while_its_rehearsal_only_reads_it_and
     assert_eq!(
         told(&given, Instance::Live, Some(WEBHOOK)),
         json!({
+            "matchMode": "partial",
+            "linkType": "hardlink",
+            "skipRecheck": false,
+            "autoResumeMaxDownload": 0,
+            "includeNonVideos": true,
             "torrentClients": ["qbittorrent:http://lemon%40fiber:defg%3A%3B%3C%3D%3E%3F%40@qbittorrent:8080/"],
             "useClientTorrents": true,
             "dataDirs": [],
@@ -73,6 +78,11 @@ fn cross_seed_adds_to_the_client_and_links_while_its_rehearsal_only_reads_it_and
     assert_eq!(
         told(&given, Instance::Rehearsal, None),
         json!({
+            "matchMode": "partial",
+            "linkType": "hardlink",
+            "skipRecheck": false,
+            "autoResumeMaxDownload": 0,
+            "includeNonVideos": true,
             "torrentClients": ["qbittorrent:readonly:http://lemon%40fiber:defg%3A%3B%3C%3D%3E%3F%40@qbittorrent:8080/"],
             "useClientTorrents": true,
             "dataDirs": [],
@@ -84,7 +94,7 @@ fn cross_seed_adds_to_the_client_and_links_while_its_rehearsal_only_reads_it_and
 }
 
 #[test]
-fn transmission_is_reached_at_its_rpc_and_nothing_handed_tells_nothing() {
+fn transmission_is_reached_at_its_rpc_and_nothing_handed_tells_how_to_match_alone() {
     let given = Given {
         client: Some(client("transmission", signed("lemon", a_password()))),
         indexers: None,
@@ -96,7 +106,16 @@ fn transmission_is_reached_at_its_rpc_and_nothing_handed_tells_nothing() {
             "transmission:http://lemon:defghijklmnopq@qbittorrent:8080/transmission/rpc"
         ]))
     );
-    assert_eq!(told(&Given::default(), Instance::Live, None), json!({}));
+    assert_eq!(
+        told(&Given::default(), Instance::Rehearsal, None),
+        json!({
+            "matchMode": "partial",
+            "linkType": "hardlink",
+            "skipRecheck": false,
+            "autoResumeMaxDownload": 0,
+            "includeNonVideos": true,
+        })
+    );
     assert!(
         rendered(&Given::default(), Instance::Live, None).is_ok_and(|text| text.ends_with(b"}\n"))
     );

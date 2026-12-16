@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -387,7 +388,14 @@ async fn each_match_of_the_pass_is_reported_by_its_item_with_what_was_decided() 
                             kind: CrossSeedLink::Hardlink,
                         }
                     ),
-                    one("Two", MatchDecision::WouldAdd),
+                    one(
+                        "Two",
+                        MatchDecision::NearMiss {
+                            difference:
+                                "its files are the item's sizes under other names or folders"
+                                    .to_owned()
+                        }
+                    ),
                 ],
             },
             MatchedItem {
@@ -458,28 +466,54 @@ async fn a_match_the_client_refused_across_two_filesystems_is_refused_with_its_s
     );
 }
 
-#[tokio::test]
-async fn a_partial_match_names_each_file_the_item_does_not_hold() {
-    let (directory, written) = Directory::running("matches-partial");
-    assert!(std::fs::create_dir_all(directory.0.join("torrent_cache")).is_ok());
-    let metainfo = b"d4:infod5:filesld6:lengthi1e4:pathl8:Film.mkveed6:lengthi2e4:pathl6:en.srteee4:name9:Film.Copy12:piece lengthi16384e6:pieces0:ee";
-    assert!(std::fs::write(
-        directory.0.join("torrent_cache/p1.cached.torrent"),
-        metainfo
+fn metainfo(name: &str, files: &[(&str, u64)]) -> Vec<u8> {
+    let listed = files
+        .iter()
+        .fold(String::new(), |mut listed, (path, length)| {
+            let _ = write!(listed, "d6:lengthi{length}e4:pathl{}:{path}ee", path.len());
+            listed
+        });
+    format!(
+        "d4:infod5:filesl{listed}e4:name{}:{name}12:piece lengthi16384e6:pieces0:ee",
+        name.len()
     )
-    .is_ok());
-    assert!(std::fs::write(directory.0.join("torrent_cache/p3.cached.torrent"), b"junk").is_ok());
+    .into_bytes()
+}
+
+#[tokio::test]
+async fn a_near_miss_names_each_file_its_torrent_adds_and_a_partial_each_file_the_item_lacks() {
+    let (directory, written) = Directory::running("matches-partial");
+    let cache = directory.0.join("torrent_cache");
+    assert!(std::fs::create_dir_all(&cache).is_ok());
+    let cached = |info_hash: &str, metainfo: &[u8]| {
+        assert!(
+            std::fs::write(cache.join(format!("{info_hash}.cached.torrent")), metainfo).is_ok()
+        );
+    };
+    cached(
+        "p1",
+        &metainfo("Film.Copy", &[("Film.mkv", 1), ("en.srt", 2)]),
+    );
+    cached("p3", b"junk");
+    cached(
+        "q1",
+        &metainfo("Film.Cut", &[("Film.mkv", 1), ("Extra.mkv", 9)]),
+    );
+    cached("q2", &metainfo("Other", &[("Other.mkv", 5)]));
     seeded(
         written.as_ref(),
         &format!(
             "INSERT INTO searchee (id, name) VALUES (1, 'Film.2024');
              INSERT INTO client_searchee (client_host, info_hash, name, files, save_path) VALUES
-               ('q', 'cc', 'Film.2024', '[{{\"path\":\"Film.2024/Film.mkv\"}}]', '/data/downloads');
+               ('q', 'cc', 'Film.2024', '[{{\"name\":\"Film.mkv\",\"path\":\"Film.2024/Film.mkv\",\"length\":1}}]', '/data/downloads');
              INSERT INTO decision (searchee_id, guid, info_hash, decision, last_seen) VALUES
                (1, 'https://one.example/dl/1', 'p1', 'MATCH_PARTIAL', {LATER}),
                (1, 'https://two.example/dl/2', NULL, 'MATCH_PARTIAL', {LATER}),
                (1, 'https://three.example/dl/3', 'p3', 'MATCH_PARTIAL', {LATER}),
-               (1, 'https://four.example/dl/4', 'p4', 'MATCH_PARTIAL', {LATER});"
+               (1, 'https://four.example/dl/4', 'p4', 'MATCH_PARTIAL', {LATER}),
+               (1, 'https://five.example/dl/5', 'q1', 'PARTIAL_SIZE_MISMATCH', {LATER}),
+               (1, 'https://six.example/dl/6', 'q2', 'PARTIAL_SIZE_MISMATCH', {LATER}),
+               (1, 'https://seven.example/dl/7', 'q3', 'PARTIAL_SIZE_MISMATCH', {LATER});"
         ),
     );
     posted(
@@ -508,16 +542,26 @@ async fn a_partial_match_names_each_file_the_item_does_not_hold() {
         .collect();
     decided.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let partial = |missing: &[&str]| MatchDecision::Partial {
-        missing: missing.iter().map(|&file| file.to_owned()).collect(),
+    let near = |difference: &str| MatchDecision::NearMiss {
+        difference: difference.to_owned(),
     };
+    let adds = "it adds files the item does not hold";
     assert_eq!(
         decided,
         vec![
-            ("Four".to_owned(), partial(&[])),
-            ("one.example".to_owned(), partial(&["Film.Copy/en.srt"])),
-            ("three.example".to_owned(), partial(&[])),
-            ("two.example".to_owned(), partial(&[])),
+            ("Four".to_owned(), near(adds)),
+            (
+                "five.example".to_owned(),
+                MatchDecision::Partial {
+                    missing: vec!["Film.Cut/Extra.mkv".to_owned()],
+                }
+            ),
+            (
+                "one.example".to_owned(),
+                near(&format!("{adds}: Film.Copy/en.srt"))
+            ),
+            ("three.example".to_owned(), near(adds)),
+            ("two.example".to_owned(), near(adds)),
         ]
     );
 }
@@ -531,7 +575,7 @@ async fn a_dry_run_reports_each_match_it_found_as_one_it_would_add() {
             "INSERT INTO searchee (id, name) VALUES (1, 'Film.2024');
              INSERT INTO decision (searchee_id, guid, info_hash, decision, last_seen) VALUES
                (1, 'https://one.example/dl/1', 'a1', 'MATCH', {LATER}),
-               (1, 'https://two.example/dl/2', 'a2', 'MATCH_PARTIAL', {LATER});"
+               (1, 'https://two.example/dl/2', 'a2', 'MATCH', {LATER});"
         ),
     );
     posted(

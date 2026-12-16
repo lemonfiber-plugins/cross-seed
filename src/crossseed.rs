@@ -61,6 +61,9 @@ const SAVED: &str = "SAVED";
 /// What cross-seed says of a match the torrent client did not take.
 const FAILURE: &str = "FAILURE";
 
+/// What a near-miss whose torrent adds files the item does not hold says of it.
+const ADDS: &str = "it adds files the item does not hold";
+
 /// The directory cross-seed links each match into, under a folder for its tracker, as
 /// its configuration says.
 pub const LINK_DIRECTORY: &str = "/data/downloads/cross-seed";
@@ -249,8 +252,25 @@ impl CrossSeed {
             .as_ref()
             .map_or_else(|| host(&one.guid), |outcome| outcome.tracker.clone());
         let decision = match one.decision.as_str() {
-            "MATCH" | "MATCH_SIZE_ONLY" | "MATCH_PARTIAL" => {
-                self.matched(instance, dry_run, one, outcome.as_ref())?
+            "MATCH" => self.matched(dry_run, outcome.as_ref())?,
+            "MATCH_SIZE_ONLY" => MatchDecision::NearMiss {
+                difference: "its files are the item's sizes under other names or folders"
+                    .to_owned(),
+            },
+            "MATCH_PARTIAL" => MatchDecision::NearMiss {
+                difference: self.compared(instance, one).map_or_else(
+                    || ADDS.to_owned(),
+                    |compared| format!("{ADDS}: {}", compared.missing.join(", ")),
+                ),
+            },
+            "PARTIAL_SIZE_MISMATCH" => {
+                let compared = self.compared(instance, one)?;
+                if !compared.holds_any {
+                    return None;
+                }
+                MatchDecision::Partial {
+                    missing: compared.missing,
+                }
             }
             "FILE_TREE_MISMATCH" => MatchDecision::NearMiss {
                 difference: "its files are laid out apart from the item's".to_owned(),
@@ -266,21 +286,8 @@ impl CrossSeed {
         Some(CrossSeedMatch { tracker, decision })
     }
 
-    /// What was decided for a match, by what cross-seed posted of it.
-    fn matched(
-        &self,
-        instance: Instance,
-        dry_run: bool,
-        one: &Decided,
-        outcome: Option<&Outcome>,
-    ) -> Option<MatchDecision> {
-        if one.decision == "MATCH_PARTIAL"
-            && outcome.is_none_or(|outcome| outcome.result != FAILURE)
-        {
-            return Some(MatchDecision::Partial {
-                missing: self.missing(instance, one),
-            });
-        }
+    /// What was decided for a match of the item's data, by what cross-seed posted of it.
+    fn matched(&self, dry_run: bool, outcome: Option<&Outcome>) -> Option<MatchDecision> {
         match outcome.map(|outcome| outcome.result.as_str()) {
             Some(INJECTED) => outcome.map(|outcome| MatchDecision::Added {
                 link: linked(outcome),
@@ -306,37 +313,17 @@ impl CrossSeed {
         (from.device != into.device).then_some(MatchDecision::Refused { source, link })
     }
 
-    /// Each file a partial match describes that the item does not hold.
-    fn missing(&self, instance: Instance, one: &Decided) -> Vec<String> {
+    /// How the files the candidate of `one` describes, as cross-seed cached it, compare
+    /// with those the item holds; none where either cannot be read.
+    fn compared(&self, instance: Instance, one: &Decided) -> Option<torrent::Compared> {
         let (upstream, _) = self.of(instance == Instance::Rehearsal);
-        let Some(info_hash) = one.info_hash.as_deref() else {
-            return Vec::new();
-        };
         let cached = upstream
             .directory
             .join("torrent_cache")
-            .join(format!("{info_hash}.cached.torrent"));
-        let Some(described) = std::fs::read(cached)
-            .ok()
-            .and_then(|bytes| torrent::files(&bytes))
-        else {
-            return Vec::new();
-        };
-        let held: Vec<String> = upstream
-            .record()
-            .held(&one.item)
-            .ok()
-            .flatten()
-            .map(|held| held.files)
-            .unwrap_or_default();
-        described
-            .into_iter()
-            .filter(|file| {
-                !held
-                    .iter()
-                    .any(|holds| torrent::within(holds) == torrent::within(file))
-            })
-            .collect()
+            .join(format!("{}.cached.torrent", one.info_hash.as_deref()?));
+        let described = torrent::files(&std::fs::read(cached).ok()?)?;
+        let held = upstream.record().held(&one.item).ok()??;
+        Some(torrent::compared(&described, &held.files))
     }
 
     /// Whether `indexer` takes its key: it answers its capabilities when asked with it.

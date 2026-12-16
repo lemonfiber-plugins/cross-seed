@@ -1,23 +1,27 @@
-use super::{files, within};
+use super::{compared, files, Compared, File};
+
+fn file(path: &str, length: u64) -> File {
+    File {
+        path: path.to_owned(),
+        length,
+    }
+}
 
 #[test]
-fn a_torrent_of_many_files_names_each_under_its_folder() {
+fn a_torrent_of_many_files_names_each_under_its_folder_with_its_length() {
     let metainfo = b"d4:infod5:filesld6:lengthi1e4:pathl8:Film.mkveed6:lengthi2e4:pathl4:Subs6:en.srteee4:name4:Film12:piece lengthi16384e6:pieces0:ee";
 
     assert_eq!(
         files(metainfo),
-        Some(vec![
-            "Film/Film.mkv".to_owned(),
-            "Film/Subs/en.srt".to_owned()
-        ])
+        Some(vec![file("Film/Film.mkv", 1), file("Film/Subs/en.srt", 2)])
     );
 }
 
 #[test]
 fn a_torrent_of_one_file_names_it_alone() {
-    let metainfo = b"d4:infod6:lengthi1e4:name8:Film.mkv12:piece lengthi16384e6:pieces0:ee";
+    let metainfo = b"d4:infod6:lengthi7e4:name8:Film.mkv12:piece lengthi16384e6:pieces0:ee";
 
-    assert_eq!(files(metainfo), Some(vec!["Film.mkv".to_owned()]));
+    assert_eq!(files(metainfo), Some(vec![file("Film.mkv", 7)]));
 }
 
 #[test]
@@ -26,7 +30,61 @@ fn what_is_not_a_torrent_names_nothing() {
 }
 
 #[test]
-fn a_path_within_its_folder_drops_the_folder_and_a_lone_file_keeps_its_name() {
-    assert_eq!(within("Film/Subs/en.srt"), "Subs/en.srt");
-    assert_eq!(within("Film.mkv"), "Film.mkv");
+fn a_file_is_held_by_one_of_its_length_whatever_its_folder_or_name() {
+    let held = [file("Film.2024/Film.mkv", 10), file("Film.2024/x.nfo", 3)];
+
+    assert_eq!(
+        compared(
+            &[
+                file("Film.Copy/Renamed.mkv", 10),
+                file("Film.Copy/en.srt", 2)
+            ],
+            &held
+        ),
+        Compared {
+            holds_any: true,
+            missing: vec!["Film.Copy/en.srt".to_owned()],
+        }
+    );
+}
+
+#[test]
+fn among_several_of_its_length_a_file_is_held_only_by_one_of_its_name_and_each_once() {
+    let held = [file("A/one.mkv", 5), file("A/two.mkv", 5)];
+
+    assert_eq!(
+        compared(&[file("B/three.mkv", 5)], &held),
+        Compared {
+            holds_any: false,
+            missing: vec!["B/three.mkv".to_owned()],
+        }
+    );
+    assert_eq!(
+        compared(&[file("B/two.mkv", 5), file("B/three.mkv", 5)], &held),
+        Compared {
+            holds_any: true,
+            missing: Vec::new(),
+        }
+    );
+    assert_eq!(
+        compared(
+            &[file("B/one.mkv", 5), file("B/one.mkv", 5)],
+            &[file("A/one.mkv", 5)]
+        ),
+        Compared {
+            holds_any: true,
+            missing: vec!["B/one.mkv".to_owned()],
+        }
+    );
+}
+
+#[test]
+fn an_item_holding_none_of_the_files_holds_nothing_and_misses_each() {
+    assert_eq!(
+        compared(&[file("B/one.mkv", 5)], &[file("A/one.mkv", 6)]),
+        Compared {
+            holds_any: false,
+            missing: vec!["B/one.mkv".to_owned()],
+        }
+    );
 }
