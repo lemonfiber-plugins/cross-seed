@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
 
+use super::torrent::File;
+
 /// The file the record is, in cross-seed's configuration directory.
 pub const FILE: &str = "cross-seed.db";
 
@@ -55,8 +57,8 @@ pub struct Held {
     pub name: String,
     /// Where the client saves it.
     pub save_path: String,
-    /// Each file's path within it.
-    pub files: Vec<String>,
+    /// Each file within it.
+    pub files: Vec<File>,
 }
 
 /// Why the record could not be read.
@@ -210,16 +212,10 @@ impl Record {
     }
 }
 
-/// Each file's path in the files cross-seed records of a client's torrent, a JSON list of
-/// objects each naming its `path`; none where it holds none it can read.
-fn listed(files: &str) -> Vec<String> {
-    #[derive(serde::Deserialize)]
-    struct File {
-        path: String,
-    }
-    serde_json::from_str::<Vec<File>>(files)
-        .map(|files| files.into_iter().map(|file| file.path).collect())
-        .unwrap_or_default()
+/// Each file in the files cross-seed records of a client's torrent, a JSON list of objects
+/// each naming its `path` and `length`; none where it holds none it can read.
+fn listed(files: &str) -> Vec<File> {
+    serde_json::from_str(files).unwrap_or_default()
 }
 
 #[cfg(test)]

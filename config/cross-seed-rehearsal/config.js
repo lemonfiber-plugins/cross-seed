@@ -19,6 +19,7 @@ module.exports = {
 	rssCadence: null,
 	excludeOlder: "2 weeks",
 	excludeRecentSearch: "3 days",
+	blockList: [],
 	notificationWebhookUrls: [],
 	...(fs.existsSync(handed) ? JSON.parse(fs.readFileSync(handed, "utf8")) : {}),
 };

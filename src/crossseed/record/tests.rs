@@ -1,5 +1,6 @@
 use super::{Decided, Held, Indexer, Record, Unread, MOST};
 use crate::crossseed::testing::{seeded, Directory};
+use crate::crossseed::torrent::File;
 
 /// When the pinned cross-seed recorded its search job last ran, in the record it wrote.
 const SEARCHED: i64 = 1_797_185_627_118;
@@ -92,7 +93,10 @@ fn what_cross_seed_goes_on_to_write_is_read_while_it_runs() {
         Some(Some(Held {
             name: "Film.2024".to_owned(),
             save_path: "/data/downloads/complete/movies".to_owned(),
-            files: vec!["Film.2024/Film.mkv".to_owned()],
+            files: vec![File {
+                path: "Film.2024/Film.mkv".to_owned(),
+                length: 1,
+            }],
         }))
     );
     assert_eq!(

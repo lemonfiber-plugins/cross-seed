@@ -44,6 +44,33 @@ const INJECT: &str = "inject";
 /// What the rehearsal does with every match, and what both do before a client is handed.
 const SAVE: &str = "save";
 
+/// How both match: a match of the item's data, or of every file but a few small ones the
+/// torrent adds, which cross-seed calls partial.
+const MATCH_MODE: &str = "partial";
+
+/// How both link a match: as a hardlink, which cross-seed never forms across two
+/// filesystems and never falls back from to a copy.
+const LINK_TYPE: &str = "hardlink";
+
+/// The most a match may still download before it is resumed: nothing, so one short of a
+/// piece stays paused.
+const RESUMED_SHORT_BY: u64 = 0;
+
+/// How both match and link, whatever the operator set by hand: every piece checked before
+/// a match seeds, and an item of any kind searched, not videos alone.
+fn matching() -> Map<String, Value> {
+    [
+        ("matchMode", json!(MATCH_MODE)),
+        ("linkType", json!(LINK_TYPE)),
+        ("skipRecheck", json!(false)),
+        ("autoResumeMaxDownload", json!(RESUMED_SHORT_BY)),
+        ("includeNonVideos", json!(true)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
+}
+
 /// What was last handed: the torrent client and the indexers, each none until it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Given {
@@ -143,7 +170,7 @@ pub fn rendered(
     instance: Instance,
     webhook: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    let mut told = Map::new();
+    let mut told = matching();
     if let Some(client) = &given.client {
         let adds = instance == Instance::Live;
         told.insert(
