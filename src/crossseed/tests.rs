@@ -302,7 +302,7 @@ async fn a_pass_that_just_started_and_goes_on_is_answered_as_running_once_awaite
     let waited = asked.elapsed();
     let second = Duration::from_secs(1);
     assert!(
-        waited > AWAITED - second * 2 && waited < AWAITED + second,
+        waited + second * 2 > AWAITED && waited < AWAITED + second,
         "{waited:?}"
     );
 }
