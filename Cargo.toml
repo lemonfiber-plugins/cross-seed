@@ -19,9 +19,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde_bencode = "0.2"
 async-trait = "0.1"
 base64 = "0.23"
-lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "2401851c2b316e057f630d4964012edb0bf08c60" }
-lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "2401851c2b316e057f630d4964012edb0bf08c60" }
-lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "2401851c2b316e057f630d4964012edb0bf08c60" }
+lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "9890bc804395da7789668c16a8db7f36732cd587" }
+lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "9890bc804395da7789668c16a8db7f36732cd587" }
+lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "9890bc804395da7789668c16a8db7f36732cd587" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,10 +32,10 @@ toml = "1.1"
 
 [dev-dependencies]
 toml = "1.1"
-lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "2401851c2b316e057f630d4964012edb0bf08c60" }
+lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "9890bc804395da7789668c16a8db7f36732cd587" }
 tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
-lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "2401851c2b316e057f630d4964012edb0bf08c60" }
+lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "9890bc804395da7789668c16a8db7f36732cd587" }
 
 [lints.rust]
 unsafe_code = "forbid"

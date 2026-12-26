@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/2401851c2b316e057f630d4964012edb0bf08c60/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/9890bc804395da7789668c16a8db7f36732cd587/contract/plugin-manifest.schema.json
 # cross-seed, which the bundle offers and does not ship. The adapter this repository
 # builds speaks lemonfiber's torrent.crossseed contract in front of it: it reads
 # cross-seed's record read-only, asks its API with the key lemonfiber minted, and hears
