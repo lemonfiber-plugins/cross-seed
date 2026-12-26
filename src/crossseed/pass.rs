@@ -5,14 +5,24 @@
 //! cross-seed writes when the search job ran once the job is done, so a record that moved
 //! on from what it held when the pass was started says the pass is over; the adapter then
 //! keeps when it first read so.
+//!
+//! A pass with little to search is over moments after it started, so one that has only just
+//! started is awaited for up to [`AWAITED`] before it is answered as running.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
 use serde::{Deserialize, Serialize};
 
 /// The file the pass is kept in, in the adapter's configuration directory.
 pub const FILE: &str = "pass.json";
+
+/// How long after it started a pass is awaited before it is answered as running.
+pub const AWAITED: Duration = Duration::from_secs(5);
+
+/// How often the record is read while a pass is awaited.
+pub const EVERY: Duration = Duration::from_millis(100);
 
 /// The mode it is kept with: the adapter's alone.
 const KEPT: u32 = 0o600;
@@ -42,6 +52,16 @@ impl Started {
             }
         } else {
             self
+        }
+    }
+
+    /// How long the pass is still awaited at `now`: what is left of [`AWAITED`] since it
+    /// started, and nothing once it ended or where it started after `now`.
+    #[must_use]
+    pub fn awaited(self, now: i64) -> Duration {
+        match (self.ended, u64::try_from(now.saturating_sub(self.started))) {
+            (None, Ok(since)) => AWAITED.saturating_sub(Duration::from_secs(since)),
+            _ => Duration::ZERO,
         }
     }
 }

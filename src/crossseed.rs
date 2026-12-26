@@ -17,7 +17,7 @@ pub(crate) mod testing;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
@@ -32,7 +32,7 @@ use lemonfiber_ports::service::{
     IndexerAnswered, IndexerCredential, Inoded, MatchDecision, MatchedItem,
 };
 
-use self::pass::{Kept, Started};
+use self::pass::{Kept, Started, EVERY};
 use self::record::{Decided, Record, Unread};
 use self::results::{Instance, Outcome, Results};
 use self::wiring::{Given, Wiring};
@@ -211,6 +211,19 @@ impl CrossSeed {
                 .map_err(|why| refused(&why.to_string()))?;
         }
         Ok(Some(read))
+    }
+
+    /// The pass kept, awaited where it only just started, its record read every [`EVERY`]
+    /// until it ended or is awaited no longer.
+    async fn awaited_pass(&self) -> Result<Option<Started>, Failure> {
+        let mut read = self.kept_pass().await?;
+        let mut left = read.map_or(Duration::ZERO, |pass| pass.awaited(now()));
+        while !left.is_zero() && read.is_some_and(|pass| pass.ended.is_none()) {
+            tokio::time::sleep(EVERY).await;
+            left = left.saturating_sub(EVERY);
+            read = self.kept_pass().await?;
+        }
+        Ok(read)
     }
 
     /// Ask `upstream` to search the item `info_hash` names again, at once.
@@ -483,7 +496,7 @@ impl CrossSeeding for CrossSeed {
     }
 
     async fn pass(&self) -> Result<Option<CrossSeedPass>, Failure> {
-        let Some(kept) = self.kept_pass().await? else {
+        let Some(kept) = self.awaited_pass().await? else {
             return Ok(None);
         };
         let (upstream, _) = self.of(kept.dry_run);

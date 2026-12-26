@@ -1,4 +1,6 @@
-use super::{Kept, Started, FILE};
+use std::time::Duration;
+
+use super::{Kept, Started, AWAITED, FILE};
 use crate::crossseed::testing::Directory;
 
 const STARTED: Started = Started {
@@ -35,6 +37,26 @@ fn a_pass_that_ended_keeps_when_it_was_first_read_to_have() {
         ended.read_against(Some(1_800_000_900_000), 1_800_000_600),
         ended
     );
+}
+
+#[test]
+fn a_pass_is_awaited_for_what_is_left_of_five_seconds_since_it_started() {
+    assert_eq!(AWAITED, Duration::from_secs(5));
+    assert_eq!(STARTED.awaited(STARTED.started), AWAITED);
+    assert_eq!(STARTED.awaited(STARTED.started + 3), Duration::from_secs(2));
+    assert_eq!(STARTED.awaited(STARTED.started + 5), Duration::ZERO);
+    assert_eq!(STARTED.awaited(STARTED.started + 600), Duration::ZERO);
+}
+
+#[test]
+fn a_pass_that_ended_or_started_after_now_is_not_awaited() {
+    let ended = Started {
+        ended: Some(STARTED.started),
+        ..STARTED
+    };
+
+    assert_eq!(ended.awaited(STARTED.started), Duration::ZERO);
+    assert_eq!(STARTED.awaited(STARTED.started - 1), Duration::ZERO);
 }
 
 #[tokio::test]
