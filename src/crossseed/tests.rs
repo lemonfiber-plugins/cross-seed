@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::{Http, Method};
@@ -12,9 +13,9 @@ use lemonfiber_ports::service::{
 };
 use serde_json::json;
 
-use super::pass::{Kept, Started};
+use super::pass::{Kept, Started, AWAITED, EVERY};
 use super::testing::{seeded, Directory};
-use super::{CrossSeed, Upstream, LINK_DIRECTORY};
+use super::{now, CrossSeed, Upstream, LINK_DIRECTORY};
 
 mod handing;
 
@@ -256,6 +257,70 @@ async fn a_pass_runs_until_the_record_says_the_job_ran_and_names_how_each_indexe
     assert!(ended.and_then(|pass| pass.ended).is_some());
     let kept = Kept::in_directory(&directory.0).read().await;
     assert!(kept.and_then(|pass| pass.ended).is_some());
+}
+
+/// A pass that started just now, before the record's search job ran again.
+fn just_started() -> Started {
+    Started {
+        started: now(),
+        dry_run: false,
+        before: Some(SEARCHED),
+        ended: None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pass_that_just_started_is_awaited_until_the_record_says_the_job_ran() {
+    let (directory, written) = Directory::running("pass-awaited");
+    kept(&directory.0, just_started()).await;
+    let crossseed = crossseed_at(&directory.0);
+    let asked = tokio::time::Instant::now();
+
+    let (pass, ()) = tokio::join!(crossseed.pass(), async {
+        tokio::time::sleep(EVERY * 5 / 2).await;
+        seeded(
+            written.as_ref(),
+            "UPDATE job_log SET last_run = 1800000000000 WHERE name = 'search';",
+        );
+    });
+
+    assert!(pass.ok().flatten().and_then(|pass| pass.ended).is_some());
+    let waited = asked.elapsed();
+    assert!(waited >= EVERY * 3 && waited < EVERY * 4, "{waited:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pass_that_just_started_and_goes_on_is_answered_as_running_once_awaited() {
+    let (directory, _written) = Directory::running("pass-goes-on");
+    kept(&directory.0, just_started()).await;
+    let crossseed = crossseed_at(&directory.0);
+    let asked = tokio::time::Instant::now();
+
+    let pass = crossseed.pass().await.ok().flatten();
+
+    assert_eq!(pass.map(|pass| pass.ended), Some(None));
+    let waited = asked.elapsed();
+    let second = Duration::from_secs(1);
+    assert!(
+        waited + second * 2 > AWAITED && waited < AWAITED + second,
+        "{waited:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pass_that_started_a_while_ago_is_answered_at_once() {
+    let (directory, _written) = Directory::running("pass-long-running");
+    let started = Started {
+        started: now() - 60,
+        ..just_started()
+    };
+    kept(&directory.0, started).await;
+    let asked = tokio::time::Instant::now();
+
+    let pass = crossseed_at(&directory.0).pass().await.ok().flatten();
+
+    assert_eq!(pass.map(|pass| pass.ended), Some(None));
+    assert!(asked.elapsed() < EVERY);
 }
 
 #[tokio::test]

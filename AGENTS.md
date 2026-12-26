@@ -13,9 +13,10 @@ cross-seed as a first-party lemonfiber plugin: `plugin.toml` and the adapter tha
 speaks the `torrent.crossseed@1` contract in front of cross-seed. A pass that adds is
 asked of cross-seed's API; a dry run is asked of the rehearsal instance beside it.
 What a pass decided is read from cross-seed's own record, `cross-seed.db`, read-only,
-and from the results cross-seed posts the adapter. The adapter is the Rust crate at the
-root, built on `lemonfiber-adapter-kit` from the core at the commit `Cargo.toml` pins,
-into the image the `Dockerfile` builds. `release.yml` publishes that image from every
+and from the results cross-seed posts the adapter. A pass that only just started is
+awaited for up to five seconds before it is answered as running. The adapter is the
+Rust crate at the root, built on `lemonfiber-adapter-kit` from the core at the commit
+`Cargo.toml` pins, into the image the `Dockerfile` builds. `release.yml` publishes that image from every
 commit on `main` and from the train's tag. The
 [bundle contract](https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/bundle.md)
 says how the catalogue pins this repository and how lemonfiber carries it.
