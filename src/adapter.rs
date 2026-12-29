@@ -1,5 +1,5 @@
 //! What this adapter says it is, and every route it answers: the contract the core asks,
-//! and the results cross-seed posts.
+//! the results cross-seed posts, and the torrent a test offers it.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use lemonfiber_adapter_kit::{Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
 use lemonfiber_contract::capabilities::torrent;
 
-use crate::crossseed::{results, CrossSeed};
+use crate::crossseed::{own_file, results, CrossSeed};
 
 /// Where cross-seed's configuration directory is, in the adapter's container, which the
 /// adapter shares.
@@ -41,13 +41,17 @@ pub const UPSTREAM: &str = "cross-seed";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
+/// The minor of its contract it answers up to, as its manifest declares it.
+pub const MINOR: u32 = 1;
+
 /// What this adapter says it is: the contract it speaks and the release it supports.
 #[must_use]
 pub fn about() -> About {
     About {
-        speaks: vec![lemonfiber_contract::spoken(
+        speaks: vec![lemonfiber_contract::spoken_at(
             torrent::crossseed::CAPABILITY,
             torrent::crossseed::MAJOR,
+            MINOR,
         )],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {
@@ -70,10 +74,14 @@ pub fn kit(key: String, crossseed: Arc<CrossSeed>) -> Kit {
         .serving(torrent::crossseed::served(crossseed))
 }
 
-/// Every route: the contract under `key`, and the results `crossseed` hears.
+/// Every route: the contract under `key`, the results `crossseed` hears, and the torrent its
+/// rehearsal is offered while a test runs.
 pub fn router(key: String, crossseed: Arc<CrossSeed>) -> Router {
-    let heard = crossseed.results();
-    kit(key, crossseed).router().merge(results::router(heard))
+    let (heard, offered) = (crossseed.results(), crossseed.offered());
+    kit(key, crossseed)
+        .router()
+        .merge(results::router(heard))
+        .merge(own_file::router(offered))
 }
 
 #[cfg(test)]

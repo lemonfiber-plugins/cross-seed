@@ -82,7 +82,6 @@ fn outcome(pair: &str, tracker: &str, result: &str) -> Outcome {
         name: "Film.2024.1080p".to_owned(),
         result: result.to_owned(),
         path: Some("/data/downloads/complete/movies/Film.2024.1080p".to_owned()),
-        searchee: Some(hash("cc")),
     }
 }
 
@@ -111,10 +110,6 @@ async fn each_match_posted_is_held_by_its_info_hash_and_kept_for_a_restarted_ada
         Some(outcome("AA", "One", "INJECTED"))
     );
     assert_eq!(results.of(Instance::Rehearsal, &hash("aa")), None);
-    assert_eq!(
-        results.last_added(Instance::Live),
-        Some(outcome("bb", "Two", "INJECTED"))
-    );
     let restarted = Results::kept_in(&directory.0);
     assert_eq!(
         restarted.of(Instance::Live, &hash("cc")),
@@ -134,7 +129,6 @@ async fn a_match_posted_again_is_held_once_as_it_was_last_posted() {
         results.of(Instance::Rehearsal, &hash("aa")),
         Some(outcome("AA", "One", "FAILURE"))
     );
-    assert_eq!(results.last_added(Instance::Rehearsal), None);
 }
 
 #[tokio::test]

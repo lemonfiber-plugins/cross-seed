@@ -4,7 +4,12 @@
 //! A pass that adds is asked of cross-seed; a dry run is asked of the rehearsal instance,
 //! which runs the same image on a configuration of its own but saves what it finds instead of
 //! adding it, and reaches the torrent client read-only, so a dry run adds nothing to it.
+//!
+//! A test asks the rehearsal instance too. It searches for an item the torrent client holds;
+//! where the client holds nothing, [`own_file`] matches two torrents of a file the core wrote.
 
+pub mod client;
+pub mod own_file;
 pub mod pass;
 pub mod record;
 pub mod results;
@@ -15,7 +20,7 @@ pub mod wiring;
 pub(crate) mod testing;
 
 use std::os::unix::fs::MetadataExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,11 +32,14 @@ use lemonfiber_ports::http::{Http, Method, Request, Response};
 use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
     Credential, CredentialTaken, CrossSeedAsked, CrossSeedClient, CrossSeedCredentials,
-    CrossSeedIndexer, CrossSeedIndexers, CrossSeedLink, CrossSeedMatch, CrossSeedPass,
-    CrossSeedPaths, CrossSeedProved, CrossSeedStarted, CrossSeeding, Failure, Handed,
-    IndexerAnswered, IndexerCredential, Inoded, MatchDecision, MatchedItem,
+    CrossSeedFileTested, CrossSeedIndexer, CrossSeedIndexers, CrossSeedLink, CrossSeedMatch,
+    CrossSeedPass, CrossSeedPaths, CrossSeedStarted, CrossSeedTestFile, CrossSeedTested,
+    CrossSeeding, Failure, Handed, IndexerAnswered, IndexerCredential, MatchDecision, MatchedItem,
+    CROSS_SEED_TEST_FILE,
 };
 
+use self::client::{Torrent, TorrentClient};
+use self::own_file::{unmatched, Offered, Rehearsal, Testing};
 use self::pass::{Kept, Started, EVERY};
 use self::record::{Decided, Record, Unread};
 use self::results::{Instance, Outcome, Results};
@@ -68,6 +76,19 @@ const ADDS: &str = "it adds files the item does not hold";
 /// its configuration says.
 pub const LINK_DIRECTORY: &str = "/data/downloads/cross-seed";
 
+/// The directory the rehearsal saves what it matches in, beneath its configuration directory,
+/// as its configuration says.
+const OUTPUT: &str = "output";
+
+/// How long the rehearsal is given to search every indexer for one item.
+const SEARCHED_WITHIN: Duration = Duration::from_secs(20);
+
+/// How long the rehearsal, just restarted on what it was handed, is given to answer.
+const UP_WITHIN: Duration = Duration::from_secs(15);
+
+/// How often either is looked at until then.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+
 /// One of the two cross-seeds.
 #[derive(Debug, Clone)]
 pub struct Upstream {
@@ -90,18 +111,20 @@ pub struct CrossSeed {
     configuration: PathBuf,
     data: PathBuf,
     http: Arc<dyn Http>,
+    web: reqwest::Client,
+    offered: Arc<Offered>,
     results: Arc<Results>,
     kept: Kept,
     wiring: Wiring,
 }
 
 impl CrossSeed {
-    /// cross-seed at `live` and its rehearsal at `rehearsal`, each asked through `http`,
-    /// the adapter's own configuration directory at `configuration`, the data root
-    /// mounted read-only at `data`.
+    /// cross-seed at `live` and its rehearsal at `rehearsal`, each asked through `http`, the
+    /// torrent client a test reaches asked through `web`, the adapter's own configuration
+    /// directory at `configuration`, the data root mounted read-only at `data`.
     #[must_use]
     pub fn new(
-        http: Arc<dyn Http>,
+        (http, web): (Arc<dyn Http>, reqwest::Client),
         (live, rehearsal): (Upstream, Upstream),
         configuration: &Path,
         data: &Path,
@@ -112,6 +135,8 @@ impl CrossSeed {
             configuration: configuration.to_path_buf(),
             data: data.to_path_buf(),
             http,
+            web,
+            offered: Arc::default(),
             results: Arc::new(Results::kept_in(configuration)),
             kept: Kept::in_directory(configuration),
             wiring: Wiring::in_directory(configuration),
@@ -147,17 +172,27 @@ impl CrossSeed {
         path: &str,
         body: &serde_json::Value,
     ) -> Result<Response, Failure> {
-        let headers = vec![
-            (KEY_HEADER.to_owned(), self.key()?),
-            ("Content-Type".to_owned(), "application/json".to_owned()),
-        ];
         self.sent(
             Method::Post,
             format!("{}{path}", upstream.at),
-            headers,
+            self.headers()?,
             Some(body.to_string()),
         )
         .await
+    }
+
+    /// The headers cross-seed's API is asked with.
+    fn headers(&self) -> Result<Vec<(String, String)>, Failure> {
+        Ok(vec![
+            (KEY_HEADER.to_owned(), self.key()?),
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+        ])
+    }
+
+    /// What the rehearsal is offered while a test runs.
+    #[must_use]
+    pub fn offered(&self) -> Arc<Offered> {
+        Arc::clone(&self.offered)
     }
 
     /// What cross-seed has posted about its results.
@@ -168,9 +203,14 @@ impl CrossSeed {
 
     /// Whether cross-seed answers.
     pub async fn answers(&self) -> bool {
+        self.pings(&self.live).await
+    }
+
+    /// Whether `upstream` answers.
+    async fn pings(&self, upstream: &Upstream) -> bool {
         self.sent(
             Method::Get,
-            format!("{}/api/ping", self.live.at),
+            format!("{}/api/ping", upstream.at),
             Vec::new(),
             None,
         )
@@ -226,32 +266,61 @@ impl CrossSeed {
         Ok(read)
     }
 
-    /// Ask `upstream` to search the item `info_hash` names again, at once.
-    async fn search_again(&self, upstream: &Upstream, info_hash: &str) -> Result<(), Failure> {
-        let answer = self
-            .posted(
-                upstream,
-                "/api/webhook",
-                &serde_json::json!({ "infoHash": info_hash }),
-            )
-            .await?;
-        if (200..300).contains(&answer.status) {
-            Ok(())
-        } else {
-            Err(answered(answer.status, &answer.body))
+    /// Wait until the rehearsal answers.
+    async fn rehearsal_up(&self) -> Result<(), Failure> {
+        let mut left = UP_WITHIN;
+        while !self.pings(&self.rehearsal).await {
+            if left.is_zero() {
+                return Err(unavailable());
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+            left = left.saturating_sub(LOOK_EVERY);
+        }
+        Ok(())
+    }
+
+    /// What the rehearsal answers asked to search every indexer for `item` at once, however
+    /// recently it was.
+    async fn asked_for(&self, item: &Torrent) -> Result<Response, Failure> {
+        self.posted(
+            &self.rehearsal,
+            "/api/webhook",
+            &serde_json::json!({
+                "infoHash": item.info_hash,
+                "ignoreExcludeRecentSearch": true,
+                "ignoreExcludeOlder": true,
+                "includeSingleEpisodes": true,
+                "includeNonVideos": true,
+            }),
+        )
+        .await
+    }
+
+    /// Whether an indexer answers the rehearsal a torrent of `item`'s data, in the search
+    /// asked for at `since`: the indexer, or none where none did in time.
+    async fn found(&self, item: &Torrent, since: i64) -> Result<Option<String>, Failure> {
+        let record = self.rehearsal.record();
+        let mut left = SEARCHED_WITHIN;
+        loop {
+            let searched = record.searched(&item.info_hash, since).map_err(unread)?;
+            let found = record.answered(&item.info_hash, since).map_err(unread)?;
+            if let Some(guid) = found {
+                return Ok(Some(host(&guid)));
+            }
+            if searched || left.is_zero() {
+                return Ok(None);
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+            left = left.saturating_sub(LOOK_EVERY);
         }
     }
 
-    /// A path as cross-seed sees it, in the adapter's container, where it lies under the
-    /// data root both mount at the same place.
-    fn inoded(&self, path: &str) -> Option<Inoded> {
+    /// The device a path as cross-seed sees it is on, in the adapter's container, where it
+    /// lies under the data root both mount at the same place.
+    fn device(&self, path: &str) -> Option<u64> {
         let beneath = Path::new(path).strip_prefix(crate::adapter::DATA).ok()?;
         let held = std::fs::symlink_metadata(self.data.join(beneath)).ok()?;
-        Some(Inoded {
-            path: path.to_owned(),
-            device: held.dev(),
-            inode: held.ino(),
-        })
+        Some(held.dev())
     }
 
     /// What was decided for one decision cross-seed recorded, or none where it is no match
@@ -318,12 +387,12 @@ impl CrossSeed {
     fn refused(&self, outcome: &Outcome) -> Option<MatchDecision> {
         let source = outcome.path.clone()?;
         let link = linked(outcome);
-        let from = self.inoded(&source)?;
+        let from = self.device(&source)?;
         let into = Path::new(&link)
             .ancestors()
             .skip(1)
-            .find_map(|at| self.inoded(&at.to_string_lossy()))?;
-        (from.device != into.device).then_some(MatchDecision::Refused { source, link })
+            .find_map(|at| self.device(&at.to_string_lossy()))?;
+        (from != into).then_some(MatchDecision::Refused { source, link })
     }
 
     /// How the files the candidate of `one` describes, as cross-seed cached it, compare
@@ -339,7 +408,6 @@ impl CrossSeed {
         Some(torrent::compared(&described, &held.files))
     }
 
-    /// Whether `indexer` takes its key: it answers its capabilities when asked with it.
     /// What was last handed, changed by `change`, told each instance: unchanged where each
     /// already holds it, and otherwise in force once each restarts, and on a dry run
     /// written nowhere.
@@ -433,7 +501,7 @@ impl CrossSeed {
             )
             .await
             .map(|answer| match (answer.status, answer.body.trim()) {
-                (200, "Ok.") => CredentialTaken::Accepted,
+                (204, _) | (200, "Ok.") => CredentialTaken::Accepted,
                 (200, _) => refused("it refused the username and password"),
                 (status, _) => refused(&format!("it answered {status}")),
             })
@@ -441,6 +509,38 @@ impl CrossSeed {
         asked.unwrap_or_else(|_| refused("it did not answer"))
     }
 
+    /// The directory the core's own file at `path` is in, as cross-seed sees it, and what it
+    /// holds, or why it cannot be tested with: any other file is refused.
+    async fn own_file(&self, path: &str) -> Result<(String, Vec<u8>), String> {
+        let at = Path::new(path);
+        let directory = at.parent().unwrap_or(at);
+        let beneath = directory.strip_prefix(crate::adapter::DATA).ok();
+        let plain = |beneath: &&Path| {
+            beneath
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        };
+        let (Some(beneath), true) = (
+            beneath.filter(plain),
+            at.file_name() == Some(CROSS_SEED_TEST_FILE.as_ref()),
+        ) else {
+            return Err("it is not the file lemonfiber tests with".to_owned());
+        };
+        let held = self.data.join(beneath).join(CROSS_SEED_TEST_FILE);
+        let regular = tokio::fs::symlink_metadata(&held)
+            .await
+            .is_ok_and(|held| held.is_file() && held.len() <= own_file::LARGEST as u64);
+        if !regular {
+            return Err("the file to test with is not there to read".to_owned());
+        }
+        let contents = tokio::fs::read(&held)
+            .await
+            .map_err(|why| format!("the file to test with could not be read: {why}"))?;
+        Ok((directory.display().to_string(), contents))
+    }
+
+    /// Whether the indexer at `url` takes `key`: it answers its capabilities when asked with
+    /// it.
     async fn taken(&self, url: &str, key: &str) -> CredentialTaken {
         let Ok(asked) = reqwest::Url::parse_with_params(url, [("t", "caps"), ("apikey", key)])
         else {
@@ -531,7 +631,10 @@ impl CrossSeeding for CrossSeed {
             .decided_since(kept.started.saturating_mul(1000))
             .map_err(unread)?;
         let mut items: Vec<MatchedItem> = Vec::new();
-        for one in &decided {
+        for one in decided
+            .iter()
+            .filter(|one| one.item != CROSS_SEED_TEST_FILE)
+        {
             let Some(decision) = self.decided(instance, kept.dry_run, one) else {
                 continue;
             };
@@ -560,25 +663,79 @@ impl CrossSeeding for CrossSeed {
         })
     }
 
-    async fn proved(&self) -> Result<Option<CrossSeedProved>, Failure> {
-        let Some(added) = self.results.last_added(Instance::Live) else {
-            return Ok(None);
+    async fn test_match(&self, turn: u32) -> Result<CrossSeedTested, Failure> {
+        let Some(client) = self.wiring.given().await.client else {
+            return Ok(CrossSeedTested::NothingHeld);
         };
-        let (Some(searchee), Some(source)) = (added.searchee.as_deref(), added.path.as_deref())
-        else {
-            return Ok(None);
+        let held = match TorrentClient::signed_in(self.web.clone(), &client).await {
+            Ok(mut client) => client.held().await,
+            Err(why) => Err(why),
         };
-        self.search_again(&self.live, searchee).await?;
-        let link = linked(&added);
-        match (self.inoded(source), self.inoded(&link)) {
-            (Some(source), Some(link)) => Ok(Some(CrossSeedProved {
-                item: added.name.clone(),
-                indexer: added.tracker.clone(),
-                source,
-                link,
-            })),
-            _ => Ok(None),
+        let held = match held {
+            Ok(held) => held,
+            Err(why) => return Ok(CrossSeedTested::Unsearched { why }),
+        };
+        let Some(item) = picked(held, turn) else {
+            return Ok(CrossSeedTested::NothingHeld);
+        };
+        let unsearched = |why: &Failure| {
+            Ok(CrossSeedTested::Unsearched {
+                why: why.to_string(),
+            })
+        };
+        if let Err(why) = self.key() {
+            return unsearched(&why);
         }
+        if let Err(why) = self.rehearsal_up().await {
+            return unsearched(&why);
+        }
+        let since = now().saturating_mul(1000);
+        let taken = self.asked_for(&item).await?;
+        if !(200..300).contains(&taken.status) {
+            return unsearched(&answered(taken.status, &taken.body));
+        }
+        let found = self.found(&item, since).await?;
+        Ok(match found {
+            Some(indexer) => CrossSeedTested::Matched {
+                item: item.name,
+                indexer,
+                directory: item.directory,
+            },
+            None => CrossSeedTested::Unmatched { item: item.name },
+        })
+    }
+
+    async fn test_file(&self, file: &CrossSeedTestFile) -> Result<CrossSeedFileTested, Failure> {
+        let Some(client) = self.wiring.given().await.client else {
+            return Ok(unmatched("no torrent client is handed to it", None));
+        };
+        let (directory, contents) = match self.own_file(&file.path).await {
+            Ok(read) => read,
+            Err(why) => return Ok(unmatched(&why, None)),
+        };
+        let headers = match self.headers() {
+            Ok(headers) => headers,
+            Err(why) => return Ok(unmatched(&why.to_string(), None)),
+        };
+        if let Err(why) = self.rehearsal_up().await {
+            return Ok(unmatched(&why.to_string(), None));
+        }
+        let testing = Testing {
+            http: Arc::clone(&self.http),
+            web: self.web.clone(),
+            client,
+            rehearsal: Rehearsal {
+                at: self.rehearsal.at.clone(),
+                output: self.rehearsal.directory.join(OUTPUT),
+                headers,
+            },
+            offered: Arc::clone(&self.offered),
+            contents,
+            directory,
+        };
+        tokio::spawn(testing.run())
+            .await
+            .map_err(|_| refused("the test ended before it was done"))
     }
 
     async fn use_client(&self, given: &CrossSeedClient) -> Result<Handed, Failure> {
@@ -596,6 +753,22 @@ impl CrossSeeding for CrossSeed {
         self.handing(given.dry_run, |handed| handed.indexers = Some(indexers))
             .await
     }
+}
+
+/// The item of `held` a test searches for at `turn`, the largest first and round again once
+/// each was: one that is whole, no match cross-seed linked and no test's own torrent.
+fn picked(held: Vec<Torrent>, turn: u32) -> Option<Torrent> {
+    let mut items: Vec<Torrent> = held
+        .into_iter()
+        .filter(|one| {
+            one.complete
+                && one.name != CROSS_SEED_TEST_FILE
+                && !Path::new(&one.directory).starts_with(LINK_DIRECTORY)
+        })
+        .collect();
+    items.sort_by_key(|one| std::cmp::Reverse(one.size));
+    let at = usize::try_from(turn).ok()?.checked_rem(items.len())?;
+    items.into_iter().nth(at)
 }
 
 /// Where cross-seed links a match: under the link directory, in a folder for its tracker,

@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967",
+  "note": "No torrent client is handed to cross-seed yet, so there is nothing held to search for.",
+  "request": {"method": "POST", "path": "/lemonfiber/torrent.crossseed/v1/test_match", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {"state": "nothing-held"}
+  }
+}

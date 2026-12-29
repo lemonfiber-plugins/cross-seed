@@ -1,4 +1,4 @@
-use super::{compared, files, Compared, File};
+use super::{compared, files, made, Compared, File};
 
 fn file(path: &str, length: u64) -> File {
     File {
@@ -87,4 +87,16 @@ fn an_item_holding_none_of_the_files_holds_nothing_and_misses_each() {
             missing: vec!["B/one.mkv".to_owned()],
         }
     );
+}
+
+#[test]
+fn a_torrent_made_of_a_file_is_private_names_no_tracker_and_hashes_as_its_client_hashes_it() {
+    let (metainfo, info_hash) = made("a.txt", b"held", "one");
+    let (_, other) = made("a.txt", b"held", "two");
+
+    assert_eq!(files(&metainfo), Some(vec![file("a.txt", 4)]));
+    let text = String::from_utf8_lossy(&metainfo);
+    assert!(text.contains("7:privatei1e") && !text.contains("announce"));
+    assert_eq!(info_hash, "e6bb3e66f79f184bf2919d69c0b62dcabf0e7cf6");
+    assert_ne!(info_hash, other);
 }
