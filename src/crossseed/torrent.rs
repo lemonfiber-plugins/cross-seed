@@ -1,6 +1,10 @@
 //! The files a torrent cross-seed cached describes, read from its metainfo, and how they
-//! compare with the files the local item holds, by size as cross-seed compares them.
+//! compare with the files the local item holds, by size as cross-seed compares them; and the
+//! metainfo of a torrent made of one file.
 
+use std::fmt::Write as _;
+
+use aws_lc_rs::digest::{digest, SHA1_FOR_LEGACY_USE_ONLY};
 use serde::Deserialize;
 
 /// One file, by its path within its torrent and its length in bytes.
@@ -57,6 +61,51 @@ pub fn files(metainfo: &[u8]) -> Option<Vec<File>> {
             length: info.length,
         }],
     })
+}
+
+/// How metainfo that holds nothing before its info begins.
+const INFO_FIRST: &[u8] = b"d4:info";
+
+/// The length of a piece, in bytes: the shortest a torrent may have.
+pub const PIECE: usize = 16 * 1024;
+
+/// The metainfo of a private torrent of one file named `name` holding `contents`, at most
+/// [`PIECE`] long, naming no tracker, and its info hash. `source` sets it apart from another
+/// torrent of the same file.
+#[must_use]
+pub fn made(name: &str, contents: &[u8], source: &str) -> (Vec<u8>, String) {
+    let hashed = |bytes: &[u8]| digest(&SHA1_FOR_LEGACY_USE_ONLY, bytes);
+    let pieces = hashed(contents);
+    let mut info = format!(
+        "d6:lengthi{}e4:name{}:{name}12:piece lengthi{PIECE}e6:pieces{}:",
+        contents.len(),
+        name.len(),
+        pieces.as_ref().len(),
+    )
+    .into_bytes();
+    info.extend(pieces.as_ref());
+    info.extend(format!("7:privatei1e6:source{}:{source}e", source.len()).into_bytes());
+    let named = hexed(hashed(&info).as_ref());
+    let mut metainfo = INFO_FIRST.to_vec();
+    metainfo.extend(info);
+    metainfo.push(b'e');
+    (metainfo, named)
+}
+
+/// `bytes` in lowercase hexadecimal.
+fn hexed(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+/// The info hash of `metainfo`, where it is as [`made`] makes one.
+#[cfg(test)]
+#[must_use]
+pub fn info_hash(metainfo: &[u8]) -> Option<String> {
+    let info = metainfo.strip_prefix(INFO_FIRST)?.strip_suffix(b"e")?;
+    Some(hexed(digest(&SHA1_FOR_LEGACY_USE_ONLY, info).as_ref()))
 }
 
 /// How the files a torrent describes compare with those an item holds.

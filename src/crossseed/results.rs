@@ -93,8 +93,6 @@ pub struct Outcome {
     pub result: String,
     /// The local item's path, where cross-seed read it from the disk.
     pub path: Option<String>,
-    /// The local item's info hash, where it is a torrent of the client's.
-    pub searchee: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,18 +189,6 @@ impl Results {
             .cloned()
     }
 
-    /// The latest match `instance` added to the torrent client.
-    #[must_use]
-    pub fn last_added(&self, instance: Instance) -> Option<Outcome> {
-        self.held(instance)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .rev()
-            .find(|outcome| outcome.result == super::INJECTED)
-            .cloned()
-    }
-
     /// Take one notification's body from `instance`: what cross-seed is answered where it
     /// is refused or holds nothing to keep, or what `instance` then holds, to keep.
     fn heard(&self, instance: Instance, body: &[u8]) -> Result<Vec<u8>, StatusCode> {
@@ -228,7 +214,6 @@ impl Results {
                 name: extra.name.clone(),
                 result: extra.result.clone(),
                 path: extra.searchee.path.clone(),
-                searchee: extra.searchee.info_hash.clone(),
             });
             while held.len() > MOST {
                 held.pop_front();

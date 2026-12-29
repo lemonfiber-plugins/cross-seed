@@ -18,6 +18,7 @@ use super::testing::{seeded, Directory};
 use super::{now, CrossSeed, Upstream, LINK_DIRECTORY};
 
 mod handing;
+mod testing_match;
 
 /// When the pinned cross-seed recorded its search job last ran, in the record it wrote.
 const SEARCHED: i64 = 1_797_185_627_118;
@@ -39,7 +40,7 @@ fn crossseed(http: Arc<dyn Http>, directory: &Path, data: &Path) -> CrossSeed {
         directory: directory.to_path_buf(),
     };
     CrossSeed::new(
-        http,
+        (http, super::client::faked::web()),
         (
             upstream("http://cross-seed:2468"),
             upstream("http://cross-seed-rehearsal:2468"),
@@ -380,7 +381,6 @@ fn outcome(info_hash: &str, tracker: &str, result: &str, path: Option<&str>) -> 
         "name": "Film.2024",
         "result": result,
         "path": path,
-        "searchee": "cc",
     })
 }
 
@@ -510,7 +510,6 @@ async fn a_match_the_client_refused_across_two_filesystems_is_refused_with_its_s
             "name": "null",
             "result": "FAILURE",
             "path": "/data/dev/null",
-            "searchee": null,
         }]),
     );
     kept(&directory.0, PASS).await;
@@ -768,91 +767,6 @@ async fn the_paths_are_the_link_directory_and_each_directory_the_client_saves_in
             .paths()
             .await,
         Err(Failure::Unavailable { .. })
-    ));
-}
-
-#[tokio::test]
-async fn the_last_match_added_is_searched_again_and_its_source_and_link_read_from_the_disk() {
-    let directory = Directory::new("proved");
-    let data = Directory::new("proved-data");
-    credential(&directory.0);
-    let source = data.0.join("downloads/complete/Film.2024");
-    let link = data.0.join("downloads/cross-seed/One/Film.2024");
-    assert!(std::fs::create_dir_all(data.0.join("downloads/complete")).is_ok());
-    assert!(std::fs::create_dir_all(data.0.join("downloads/cross-seed/One")).is_ok());
-    assert!(std::fs::write(&source, b"film").is_ok());
-    assert!(std::fs::hard_link(&source, &link).is_ok());
-    posted(
-        &directory.0,
-        "live",
-        &json!([outcome(
-            "a1",
-            "One",
-            "INJECTED",
-            Some("/data/downloads/complete/Film.2024")
-        )]),
-    );
-    let fake = Fake::always(Answer::reply(204, ""));
-    let crossseed = crossseed(fake.clone(), &directory.0, &data.0);
-
-    let proved = crossseed.proved().await.ok().flatten();
-
-    assert!(fake.asked_for("http://cross-seed:2468/api/webhook"));
-    assert_eq!(
-        fake.requests().first().and_then(|asked| asked.body.clone()),
-        Some(r#"{"infoHash":"cc"}"#.to_owned())
-    );
-    assert_eq!(
-        proved
-            .as_ref()
-            .map(|proved| (proved.item.as_str(), proved.indexer.as_str())),
-        Some(("Film.2024", "One"))
-    );
-    assert_eq!(
-        proved.as_ref().map(|proved| proved.source.inode),
-        proved.as_ref().map(|proved| proved.link.inode)
-    );
-    assert_eq!(
-        proved.map(|proved| proved.link.path),
-        Some(format!("{LINK_DIRECTORY}/One/Film.2024"))
-    );
-}
-
-#[tokio::test]
-async fn nothing_is_proved_before_a_match_is_added_or_where_its_files_are_not_there() {
-    let directory = Directory::new("proved-none");
-    credential(&directory.0);
-    let none = crossseed(Fake::silent(), &directory.0, &directory.0);
-    assert_eq!(none.proved().await.ok(), Some(None));
-
-    posted(
-        &directory.0,
-        "live",
-        &json!([outcome("a1", "One", "INJECTED", None)]),
-    );
-    let pathless = crossseed(Fake::silent(), &directory.0, &directory.0);
-    assert_eq!(pathless.proved().await.ok(), Some(None));
-
-    posted(
-        &directory.0,
-        "live",
-        &json!([outcome("a1", "One", "INJECTED", Some("/data/gone"))]),
-    );
-    let gone = crossseed(
-        Fake::always(Answer::reply(204, "")),
-        &directory.0,
-        &directory.0,
-    );
-    assert_eq!(gone.proved().await.ok(), Some(None));
-
-    let refused = crossseed(
-        Fake::always(Answer::reply(401, "")),
-        &directory.0,
-        &directory.0,
-    );
-    assert!(matches!(
-        refused.proved().await,
-        Err(Failure::Unauthorised { .. })
     ));
 }
 

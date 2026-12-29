@@ -3,12 +3,16 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use cross_seed_adapter::adapter;
 use cross_seed_adapter::crossseed::{CrossSeed, Upstream};
 use lemonfiber_adapter_kit::settings::{asked, Asked, Settings};
 use lemonfiber_adapter_kit::web::Web;
 use lemonfiber_contract::adapter::about_path;
+
+/// How long the torrent client is given to answer one request of a test.
+const CLIENT_WITHIN: Duration = Duration::from_secs(10);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -33,8 +37,12 @@ async fn serve(settings: &Settings) -> Result<(), String> {
         return Err("the plugin's key is empty".to_owned());
     }
     let web = Web::new().map_err(|why| format!("no HTTP client could be made: {why}"))?;
+    let direct = lemonfiber_adapter_kit::web::client_builder()
+        .timeout(CLIENT_WITHIN)
+        .build()
+        .map_err(|why| format!("no HTTP client could be made: {why}"))?;
     let crossseed = CrossSeed::new(
-        Arc::new(web),
+        (Arc::new(web), direct),
         (
             Upstream {
                 at: adapter::UPSTREAM_AT.to_owned(),
@@ -71,7 +79,7 @@ async fn health(settings: &Settings) -> Result<(), String> {
         .map_err(|why| format!("no client could be built: {why}"))?
         .get(format!("http://127.0.0.1:{port}{}", about_path()))
         .bearer_auth(key)
-        .timeout(std::time::Duration::from_secs(3))
+        .timeout(Duration::from_secs(3))
         .send()
         .await
         .map_err(|why| format!("nothing answered: {why}"))?;

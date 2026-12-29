@@ -23,7 +23,7 @@ fn wired(http: Arc<dyn Http>, directory: &Path) -> CrossSeed {
     let rehearsal = directory.join("rehearsal");
     assert!(std::fs::create_dir_all(&rehearsal).is_ok());
     CrossSeed::new(
-        http,
+        (http, crate::crossseed::client::faked::web()),
         (
             Upstream {
                 at: "http://cross-seed:2468".to_owned(),
@@ -266,6 +266,17 @@ async fn client_taken(
     let crossseed = wired(http, &directory.0);
     crossseed.use_client(&client).await.ok()?;
     crossseed.credentials().await.ok().map(|taken| taken.client)
+}
+
+#[tokio::test]
+async fn a_sign_in_answered_with_no_content_is_accepted() {
+    let login = "torrent:8080/api/v2/auth/login";
+    let fake = Fake::by_path(vec![(login, Answer::reply(204, ""))]);
+
+    assert_eq!(
+        client_taken("signed-in-empty", handed_client("qbittorrent", false), fake).await,
+        Some(CredentialTaken::Accepted)
+    );
 }
 
 #[tokio::test]

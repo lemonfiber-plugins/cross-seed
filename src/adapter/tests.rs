@@ -22,7 +22,7 @@ fn crossseed(http: Arc<dyn Http>, directory: &Directory) -> Arc<CrossSeed> {
         directory: directory.0.clone(),
     };
     Arc::new(CrossSeed::new(
-        http,
+        (http, crate::crossseed::client::faked::web()),
         (
             upstream("http://cross-seed:2468"),
             upstream("http://cross-seed-rehearsal:2468"),
@@ -57,7 +57,7 @@ async fn answered(
 fn it_says_it_speaks_torrent_crossseed_for_the_cross_seed_its_recordings_were_taken_from() {
     let about = about();
 
-    assert_eq!(about.speaks, vec!["torrent.crossseed@1".to_owned()]);
+    assert_eq!(about.speaks, vec!["torrent.crossseed@1.1".to_owned()]);
     assert_eq!(about.upstream, UPSTREAM);
     assert_eq!(
         about

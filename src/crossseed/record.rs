@@ -24,6 +24,16 @@ const BUSY: Duration = Duration::from_secs(2);
 /// The most decisions read at once.
 pub const MOST: u32 = 5000;
 
+/// The decisions cross-seed records for a torrent of an item's data: one the client does not
+/// hold, and one it does.
+const SAME_DATA: [&str; 5] = [
+    "MATCH",
+    "MATCH_SIZE_ONLY",
+    "MATCH_PARTIAL",
+    "SAME_INFO_HASH",
+    "INFO_HASH_ALREADY_EXISTS",
+];
+
 /// One indexer cross-seed asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Indexer {
@@ -173,6 +183,50 @@ impl Record {
             })
             .and_then(Iterator::collect)?;
         Ok(decided)
+    }
+
+    /// The download link of the latest torrent an indexer answered, at or after `since` in
+    /// milliseconds, that holds the data of the client's torrent `info_hash`, itself or
+    /// another; none where none did.
+    ///
+    /// # Errors
+    ///
+    /// [`Unread`] where the record could not be read.
+    pub fn answered(&self, info_hash: &str, since: i64) -> Result<Option<String>, Unread> {
+        let connection = self.opened()?;
+        let mut asked = connection.prepare(
+            "SELECT decision.guid, decision.decision FROM decision \
+             JOIN searchee ON searchee.id = decision.searchee_id \
+             JOIN client_searchee ON client_searchee.title = searchee.name \
+             WHERE client_searchee.info_hash = ?1 AND decision.last_seen >= ?2 \
+             ORDER BY decision.last_seen DESC, decision.id DESC",
+        )?;
+        let decided: Vec<(String, String)> = asked
+            .query_map(rusqlite::params![info_hash, since], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .and_then(Iterator::collect)?;
+        Ok(decided
+            .into_iter()
+            .find(|(_, decision)| SAME_DATA.contains(&decision.as_str()))
+            .map(|(guid, _)| guid))
+    }
+
+    /// Whether an indexer was searched, at or after `since` in milliseconds, for the
+    /// client's torrent `info_hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`Unread`] where the record could not be read.
+    pub fn searched(&self, info_hash: &str, since: i64) -> Result<bool, Unread> {
+        Ok(self.opened()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM timestamp \
+             JOIN searchee ON searchee.id = timestamp.searchee_id \
+             JOIN client_searchee ON client_searchee.title = searchee.name \
+             WHERE client_searchee.info_hash = ?1 AND timestamp.last_searched >= ?2)",
+            rusqlite::params![info_hash, since],
+            |row| row.get(0),
+        )?)
     }
 
     /// The torrent of the client's named `name`, or none where cross-seed read none.
