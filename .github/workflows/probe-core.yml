@@ -1,0 +1,50 @@
+name: probe-core
+# Writes the contract files anew, then clippy over every target and every test, on the branch that asks.
+on:
+  push:
+    branches: [probe/core-windows]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: enable windows longpaths, and check files out as committed
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lemonfiber/lemonfiber
+          ref: 18458addccfe2ee0cb64729f40098f2bbc263575
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Clippy, on every target of every crate the binary is built from
+        run: cargo clippy -p lemonfiber -p lemonfiber-adapters -p lemonfiber-api -p lemonfiber-bundle -p lemonfiber-bundled -p lemonfiber-conformance -p lemonfiber-contract -p lemonfiber-core -p lemonfiber-error -p lemonfiber-manifest -p lemonfiber-outward -p lemonfiber-platform -p lemonfiber-plugin -p lemonfiber-ports -p lemonfiber-random -p lemonfiber-sidecar -p lemonfiber-words --all-targets --locked -- -D warnings
+      - name: Tests, on the platform crate and the engine's transport
+        run: cargo test -p lemonfiber-platform -p lemonfiber-ports --locked
+      - name: The cross-seed tests on Windows, with the cure and without it
+        shell: bash
+        run: |
+          set -uo pipefail
+          own() { cargo test --locked -p lemonfiber-core --lib crossseeding::tests::testing::a_client_that_holds_nothing; }
+          own || { echo "::error::red with the cure"; exit 1; }
+          python - <<'PY'
+          p = "crates/lemonfiber-core/src/automations/crossseeding/proving.rs"
+          s = open(p, encoding="utf-8").read()
+          held = """format!("{}/{CROSS_SEED_TEST_FILE}", directory.trim_end_matches('/'))"""
+          assert s.count(held) == 1
+          gone = "Path::new(&directory).join(CROSS_SEED_TEST_FILE).display().to_string()"
+          open(p, "w", encoding="utf-8").write(s.replace(held, gone))
+          PY
+          if own; then echo "::error::NOT RED without the cure"; exit 1; else echo "RED WITHOUT IT, on Windows"; fi
+
