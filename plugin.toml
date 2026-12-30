@@ -89,6 +89,17 @@ of     = "cross-seed-adapter"
 minted = true
 why    = "The token in the address each cross-seed posts what it did with a match to, which the adapter hears only with it"
 
+[[ask]]
+service    = "cross-seed"
+capability = "download.torrent"
+native     = ["qbittorrent", "transmission"]
+
+[[ask]]
+service    = "cross-seed"
+capability = "indexer.search"
+native     = "servarr"
+each       = true
+
 [[proof]]
 id      = "cross-seed.answers"
 service = "cross-seed"
