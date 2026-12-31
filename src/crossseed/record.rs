@@ -8,12 +8,13 @@
 //! not yet written back to the database. A cross-seed that stopped cleanly removes its log, and a read-only
 //! opening then fails, so the record is read only while cross-seed runs.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
 
-use super::torrent::File;
+use super::torrent::{host, File};
 
 /// The file the record is, in cross-seed's configuration directory.
 pub const FILE: &str = "cross-seed.db";
@@ -210,6 +211,29 @@ impl Record {
             .into_iter()
             .find(|(_, decision)| SAME_DATA.contains(&decision.as_str()))
             .map(|(guid, _)| guid))
+    }
+
+    /// `hosts`, with every host an indexer that has one of them has answered a torrent of.
+    ///
+    /// # Errors
+    ///
+    /// [`Unread`] where the record could not be read.
+    pub fn hosts_beside(&self, hosts: &BTreeSet<String>) -> Result<BTreeSet<String>, Unread> {
+        let connection = self.opened()?;
+        let mut asked =
+            connection.prepare("SELECT trackers FROM indexer WHERE trackers IS NOT NULL")?;
+        let listed: Vec<String> = asked
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)?;
+        let mut beside = hosts.clone();
+        for one in listed {
+            let named: Vec<String> = serde_json::from_str(&one).unwrap_or_default();
+            let named: BTreeSet<String> = named.iter().filter_map(|at| host(at)).collect();
+            if !named.is_disjoint(hosts) {
+                beside.extend(named);
+            }
+        }
+        Ok(beside)
     }
 
     /// Whether an indexer was searched, at or after `since` in milliseconds, for the

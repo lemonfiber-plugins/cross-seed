@@ -26,7 +26,14 @@ fn a_torrent_of_one_file_names_it_alone() {
 
 #[test]
 fn what_is_not_a_torrent_names_nothing() {
-    assert_eq!(files(b"not bencode"), None);
+    for other in [
+        b"not bencode".as_slice(),
+        b"d3:foo3:bare",
+        b"d4:infoxe",
+        b"d4:info",
+    ] {
+        assert_eq!(files(other), None, "{}", String::from_utf8_lossy(other));
+    }
 }
 
 #[test]

@@ -32,7 +32,7 @@ health      = { kind = "http", path = "/api/ping", timeout_s = 60 }
 criticality = "enhancing"
 memory_mib  = 300
 reaches     = "the indexers lemonfiber hands it"
-asks_for    = "Searches each indexer for other trackers' torrents of what the torrent client holds, with the key each indexer gave."
+asks_for    = "Searches each indexer for other trackers' torrents of what the torrent client holds, with the key each indexer gave. It reaches the torrent client through the adapter beside it alone, and holds no password of it."
 config_path = "/config"
 takes_data  = true
 user_mode   = "uid"
@@ -64,7 +64,7 @@ digest        = "sha256:cee715bccf6a9068f68b1958378aefd2a8a7baa7fdc7abc3e75f5bb2
 tag           = "main-c8876afd19df"
 criticality   = "enhancing"
 reaches       = ""
-asks_for      = "Nothing beyond this machine. It answers lemonfiber's torrent.crossseed contract in front of cross-seed, beside it: it writes the torrent client and the indexers lemonfiber hands it into cross-seed's configuration, signs in to that client and asks each of those indexers what it can search, to say whether each takes the credential cross-seed holds, asks cross-seed over its API with the key lemonfiber minted, reads cross-seed's record read-only, and hears what cross-seed does with each match from the results it posts."
+asks_for      = "Nothing beyond this machine. It answers lemonfiber's torrent.crossseed contract in front of cross-seed, beside it: it writes the indexers lemonfiber hands it into cross-seed's configuration, signs in to the torrent client it is handed and is cross-seed's only way to it, passing on what cross-seed calls and refusing a torrent whose data already seeds on its tracker, asks each of those indexers what it can search, to say whether each takes the credential cross-seed holds, asks cross-seed over its API with the key lemonfiber minted, reads cross-seed's record read-only, and hears what cross-seed does with each match from the results it posts."
 config_path   = "/config"
 listens       = 8080
 speaks        = ["torrent.crossseed@1.1"]
@@ -88,11 +88,6 @@ id     = "results-token"
 of     = "cross-seed-adapter"
 minted = true
 why    = "The token in the address each cross-seed posts what it did with a match to, which the adapter hears only with it"
-
-[[ask]]
-service    = "cross-seed"
-capability = "download.torrent"
-native     = ["qbittorrent", "transmission"]
 
 [[ask]]
 service    = "cross-seed"

@@ -1,5 +1,6 @@
 //! A torrent client that answers as qBittorrent and as Transmission, over a real socket.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Bytes;
@@ -14,7 +15,7 @@ use lemonfiber_ports::service::{Credential, CrossSeedClient, Protocol};
 use serde_json::{json, Value};
 
 use super::Torrent;
-use crate::crossseed::torrent::{files, info_hash};
+use crate::crossseed::torrent::{described, Described};
 
 /// The session either client names.
 const SESSION: &str = "a-session";
@@ -38,6 +39,39 @@ pub struct Holding {
     pub keeps: bool,
     /// Whether it refuses what is added.
     pub refuses: bool,
+    /// What it knows more of a torrent, by its info hash.
+    pub about: BTreeMap<String, About>,
+    /// Whether it lists the trackers of a torrent beside it.
+    pub lists: bool,
+    /// How many calls it answers as though it let go of the session.
+    pub forgets: usize,
+    /// Each call it took, in order.
+    pub calls: Vec<String>,
+}
+
+/// What the client knows more of a torrent.
+#[derive(Clone, Default)]
+pub struct About {
+    /// The address of each tracker it names.
+    pub trackers: Vec<String>,
+    /// The size of each file.
+    pub sizes: Vec<u64>,
+    /// Its tag, or none.
+    pub tag: String,
+}
+
+/// Hold a torrent of files of `sizes`, on the tracker at `tracker`, as `info_hash`.
+pub fn seeds(client: &Shared, info_hash: &str, tracker: &str, sizes: &[u64]) {
+    let about = About {
+        trackers: vec!["** [DHT] **".to_owned(), tracker.to_owned()],
+        sizes: sizes.to_vec(),
+        tag: String::new(),
+    };
+    within(client, |held| {
+        held.about.insert(info_hash.to_owned(), about);
+        held.torrents
+            .push(whole("held", info_hash, "/data", sizes.iter().sum()));
+    });
 }
 
 /// A client as a test reads and scripts it.
@@ -71,7 +105,11 @@ pub fn web() -> reqwest::Client {
 pub async fn answering(protocol: &str, client: &Shared) -> CrossSeedClient {
     let router = Router::new()
         .route("/api/v2/auth/login", post(login))
-        .route("/api/v2/torrents/info", get(info))
+        .route("/api/v2/app/version", post(version))
+        .route("/api/v2/torrents/info", get(info).post(info))
+        .route("/api/v2/torrents/trackers", post(trackers))
+        .route("/api/v2/torrents/files", post(sizes))
+        .route("/api/v2/torrents/recheck", post(version))
         .route("/api/v2/torrents/add", post(add))
         .route("/api/v2/torrents/delete", post(delete))
         .route("/transmission/rpc", post(rpc))
@@ -82,9 +120,8 @@ pub async fn answering(protocol: &str, client: &Shared) -> CrossSeedClient {
         .ok()
         .and_then(|listener| listener.local_addr().ok())
         .map_or(0, |at| at.port());
-    if let Ok(listener) = listener {
-        tokio::spawn(async move { axum::serve(listener, router).await });
-    }
+    let _ =
+        listener.map(|listener| tokio::spawn(async move { axum::serve(listener, router).await }));
     CrossSeedClient {
         dry_run: false,
         host: "127.0.0.1".to_owned(),
@@ -99,12 +136,15 @@ pub async fn answering(protocol: &str, client: &Shared) -> CrossSeedClient {
 
 /// Hold the torrent `metainfo` describes, its data in `directory`, unless the client refuses.
 fn took(client: &Shared, metainfo: &[u8], directory: &str) -> bool {
-    let named = files(metainfo)
-        .and_then(|files| files.into_iter().next())
-        .map(|file| (file.path, file.length));
-    let (Some((name, size)), Some(info_hash)) = (named, info_hash(metainfo)) else {
-        return false;
-    };
+    let torrent = described(metainfo);
+    torrent.is_some_and(|torrent| holds(client, torrent, directory))
+}
+
+/// Hold `torrent`, its data in `directory`, unless the client refuses.
+fn holds(client: &Shared, torrent: Described, directory: &str) -> bool {
+    let size = torrent.files.iter().map(|file| file.length).sum();
+    let name = torrent.files.into_iter().next().map(|file| file.path);
+    let (name, info_hash) = (name.unwrap_or_default(), torrent.info_hash);
     within(client, |held| {
         if held.refuses {
             return false;
@@ -142,21 +182,76 @@ fn signed_in(headers: &HeaderMap) -> bool {
 }
 
 async fn info(State(client): State<Shared>, headers: HeaderMap) -> Response {
-    if !signed_in(&headers) {
+    if !signed_in(&headers) || forgot(&client, "info") {
         return StatusCode::FORBIDDEN.into_response();
     }
     let listed: Vec<Value> = within(&client, |held| {
         held.torrents
             .iter()
             .map(|one| {
-                json!({
+                let about = held.about.get(&one.info_hash).cloned().unwrap_or_default();
+                let mut listed = json!({
                     "name": one.name, "hash": one.info_hash, "save_path": one.directory,
                     "progress": if one.complete { 1.0 } else { 0.5 }, "size": one.size,
-                })
+                    "tags": about.tag,
+                });
+                if let (true, Some(listed)) = (held.lists, listed.as_object_mut()) {
+                    listed.insert("trackers".to_owned(), addresses(&about, "url"));
+                }
+                listed
             })
             .collect()
     });
     Json(listed).into_response()
+}
+
+/// Whether the client answers this `call`, which it notes, as though it let go of the session.
+fn forgot(client: &Shared, call: &str) -> bool {
+    within(client, |held| {
+        held.calls.push(call.to_owned());
+        let forgets = held.forgets > 0;
+        held.forgets = held.forgets.saturating_sub(1);
+        forgets
+    })
+}
+
+/// The address of each tracker of a torrent, each under `named`.
+fn addresses(about: &About, named: &str) -> Value {
+    about
+        .trackers
+        .iter()
+        .map(|at| json!({ named: at }))
+        .collect()
+}
+
+/// What the client knows of the torrent `body` names by its hash.
+fn asked_about(client: &Shared, body: &str) -> About {
+    let named = body.strip_prefix("hash=").unwrap_or_default();
+    within(client, |held| held.about.get(named).cloned()).unwrap_or_default()
+}
+
+async fn version(State(client): State<Shared>, headers: HeaderMap) -> Response {
+    if !signed_in(&headers) || forgot(&client, "called") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ([("set-cookie", "SID=another")], "v5.3.1").into_response()
+}
+
+async fn trackers(State(client): State<Shared>, body: String) -> Json<Value> {
+    let _ = forgot(&client, "trackers");
+    Json(addresses(&asked_about(&client, &body), "url"))
+}
+
+async fn sizes(State(client): State<Shared>, body: String) -> Json<Value> {
+    let _ = forgot(&client, "files");
+    let about = asked_about(&client, &body);
+    Json(
+        about
+            .sizes
+            .iter()
+            .map(|size| json!({ "size": size }))
+            .collect(),
+    )
 }
 
 /// The part of `body` between `from` and the next `to` after it.
@@ -167,6 +262,9 @@ fn between<'a>(body: &'a [u8], from: &[u8], to: &[u8]) -> Option<&'a [u8]> {
 }
 
 async fn add(State(client): State<Shared>, headers: HeaderMap, body: Bytes) -> StatusCode {
+    if forgot(&client, "add") {
+        return StatusCode::FORBIDDEN;
+    }
     let directory = between(&body, b"name=\"savepath\"\r\n\r\n", b"\r\n")
         .map(|at| String::from_utf8_lossy(at).into_owned());
     let metainfo = between(&body, b"application/x-bittorrent\r\n\r\n", b"\r\n--");
@@ -181,14 +279,12 @@ async fn add(State(client): State<Shared>, headers: HeaderMap, body: Bytes) -> S
 async fn delete(State(client): State<Shared>, headers: HeaderMap, body: String) -> StatusCode {
     let named = body
         .strip_prefix("hashes=")
-        .and_then(|rest| rest.strip_suffix("&deleteFiles=false"));
-    match named {
-        Some(info_hash) if signed_in(&headers) => {
-            let_go(&client, info_hash);
-            StatusCode::OK
-        }
-        _ => StatusCode::BAD_REQUEST,
-    }
+        .and_then(|rest| rest.strip_suffix("&deleteFiles=false"))
+        .filter(|_| signed_in(&headers));
+    named.map_or(StatusCode::BAD_REQUEST, |info_hash| {
+        let_go(&client, info_hash);
+        StatusCode::OK
+    })
 }
 
 async fn rpc(State(client): State<Shared>, headers: HeaderMap, body: String) -> Response {
@@ -213,12 +309,27 @@ async fn rpc(State(client): State<Shared>, headers: HeaderMap, body: String) -> 
     let given = |name: &str| asked.pointer(&format!("/arguments/{name}")).cloned();
     let text = |name: &str| given(name).and_then(|one| one.as_str().map(str::to_owned));
     let (result, arguments) = match asked.get("method").and_then(Value::as_str) {
+        Some("torrent-get") if text("fields/0").as_deref() == Some("files") => {
+            let named = format!("hash={}", text("ids/0").unwrap_or_default());
+            let about = asked_about(&client, &named);
+            let files: Vec<Value> = about
+                .sizes
+                .iter()
+                .map(|size| json!({ "length": size, "name": "one" }))
+                .collect();
+            ("success", json!({ "torrents": [{ "files": files }] }))
+        }
+        Some("session-get" | "torrent-verify") => ("success", json!({ "rpc-username": USERNAME })),
         Some("torrent-get") => {
             let listed: Vec<Value> = within(&client, |held| {
                 held.torrents
                     .iter()
                     .map(|one| {
+                        let about = held.about.get(&one.info_hash).cloned().unwrap_or_default();
                         json!({
+                            "trackers": addresses(&about, "announce"), "labels": [about.tag],
+                            "leftUntilDone": if one.complete { 0 } else { one.size / 2 },
+                            "metadataPercentComplete": 1.0,
                             "name": one.name, "hashString": one.info_hash,
                             "downloadDir": one.directory, "totalSize": one.size,
                             "percentDone": if one.complete { 1.0 } else { 0.5 },

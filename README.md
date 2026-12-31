@@ -13,9 +13,34 @@ commit on `main` and from each tag the release train cuts. A pass that adds is a
 cross-seed's API with the key lemonfiber minted; a dry run is asked of a rehearsal
 instance beside it, which saves what it finds instead of adding it. What a pass decided
 is read from cross-seed's own record, read-only, and from the results cross-seed posts
-the adapter. The torrent client and the indexers lemonfiber hands the adapter are
-written to `lemonfiber.json` beside each instance's configuration, which that
-configuration reads last, and are in force once each restarts.
+the adapter. The indexers lemonfiber hands the adapter are written to `lemonfiber.json`
+beside each instance's configuration, which that configuration reads last, and are in
+force once each restarts.
+
+## The way to the torrent client
+
+cross-seed reaches the torrent client through the adapter and holds no password of it. The
+adapter makes a secret for each instance and passes on only the calls cross-seed makes; the
+rehearsal's may change nothing.
+
+A torrent is not added where its data already seeds on its tracker. The match is then reported
+as skipped, and the file cross-seed keeps to try it again is removed.
+
+Two torrents count as the same data where nearly all of the new one's data (at least 95 % of
+its bytes) is in files that have a file of exactly the same size in the other. What that
+means:
+
+- A torrent that differs only by an extra text file is skipped.
+- A single episode is skipped while the whole season seeds on the same tracker, because its
+  data seeds there already. To seed both there, add the episode to the torrent client
+  yourself: what you add is never refused.
+- A torrent that shares only its small extras with another is added.
+- Names do not count, because cross-seed matches renamed files too. So a different torrent
+  whose files happen to have the same sizes is skipped as well: that costs one match.
+
+Trackers count as one where they share a host, or where cross-seed has seen one indexer
+answer torrents of both. Where the client or cross-seed's record does not answer, nothing is
+added.
 
 ## What is here
 

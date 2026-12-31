@@ -1,4 +1,5 @@
 use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -10,6 +11,7 @@ use super::{
     router, Instance, Outcome, Results, HASHES_MOST, LARGEST, MOST, NAME_LONGEST, PATH,
     PATH_LONGEST,
 };
+use crate::crossseed::gate::Gate;
 use crate::crossseed::testing::Directory;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -17,6 +19,13 @@ const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 /// The v1 info hash `pair` repeated.
 fn hash(pair: &str) -> String {
     pair.repeat(20)
+}
+
+/// A way through that nothing takes, telling `results`.
+fn gate(results: &Arc<Results>) -> Arc<Gate> {
+    let nowhere = Path::new("/nowhere");
+    let web = crate::crossseed::client::faked::web();
+    Arc::new(Gate::new(web, nowhere, nowhere, Arc::clone(results)))
 }
 
 fn posted(result: &str, pairs: &[&str], trackers: &[&str]) -> String {
@@ -56,7 +65,9 @@ async fn post(results: &Arc<Results>, path: &str, body: String) -> StatusCode {
     else {
         return StatusCode::IM_A_TEAPOT;
     };
-    let Ok(response) = router(Arc::clone(results)).oneshot(request).await;
+    let Ok(response) = router(Arc::clone(results), gate(results))
+        .oneshot(request)
+        .await;
     response.status()
 }
 

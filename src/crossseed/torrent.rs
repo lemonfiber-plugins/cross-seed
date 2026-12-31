@@ -2,6 +2,7 @@
 //! compare with the files the local item holds, by size as cross-seed compares them; and the
 //! metainfo of a torrent made of one file.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use aws_lc_rs::digest::{digest, SHA1_FOR_LEGACY_USE_ONLY};
@@ -26,6 +27,97 @@ impl File {
 #[derive(Deserialize)]
 struct Metainfo {
     info: Info,
+    #[serde(default)]
+    announce: Option<String>,
+    #[serde(default, rename = "announce-list")]
+    announce_list: Vec<Vec<String>>,
+}
+
+/// A torrent as its metainfo describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Described {
+    /// Its info hash.
+    pub info_hash: String,
+    /// Each file, under its folder where it has one.
+    pub files: Vec<File>,
+    /// The host of each tracker it names.
+    pub hosts: BTreeSet<String>,
+}
+
+/// The host of the tracker at `address`, or `address` itself where it is a host already.
+#[must_use]
+pub fn host(address: &str) -> Option<String> {
+    let named = |url: &str| reqwest::Url::parse(url).ok()?.host_str().map(str::to_owned);
+    let address = address.trim();
+    named(address).or_else(|| {
+        (!address.contains(['*', ' ', '/']))
+            .then(|| named(&format!("http://{address}")))
+            .flatten()
+    })
+}
+
+/// The most lists and dictionaries within one another a torrent's metainfo is read through.
+const DEEPEST: usize = 32;
+
+/// Where the bencoded value that begins at `at` in `bytes` ends.
+fn ends(bytes: &[u8], at: usize, deep: usize) -> Option<usize> {
+    let first = *bytes.get(at)?;
+    let until = |mark: u8| {
+        let rest = bytes.get(at..)?;
+        rest.iter()
+            .position(|byte| *byte == mark)
+            .map(|far| at + far)
+    };
+    match first {
+        b'i' => until(b'e').map(|end| end + 1),
+        b'l' | b'd' if deep < DEEPEST => {
+            let mut at = at + 1;
+            while *bytes.get(at)? != b'e' {
+                at = ends(bytes, at, deep + 1)?;
+            }
+            Some(at + 1)
+        }
+        b'0'..=b'9' => {
+            let colon = until(b':')?;
+            let length: usize = std::str::from_utf8(bytes.get(at..colon)?)
+                .ok()?
+                .parse()
+                .ok()?;
+            let end = colon.checked_add(1)?.checked_add(length)?;
+            (end <= bytes.len()).then_some(end)
+        }
+        _ => None,
+    }
+}
+
+/// The bytes of `metainfo` that its info is, which its info hash is made of.
+fn info_of(metainfo: &[u8]) -> Option<&[u8]> {
+    let mut at = metainfo.strip_prefix(b"d").map(|_| 1)?;
+    while *metainfo.get(at)? != b'e' {
+        let value = ends(metainfo, at, 0)?;
+        let after = ends(metainfo, value, 0)?;
+        if metainfo.get(at..value)? == b"4:info" {
+            return metainfo.get(value..after);
+        }
+        at = after;
+    }
+    None
+}
+
+/// The torrent `metainfo` describes; none where it is not a torrent's metainfo.
+#[must_use]
+pub fn described(metainfo: &[u8]) -> Option<Described> {
+    let read = serde_bencode::from_bytes::<Metainfo>(metainfo).ok()?;
+    let info_hash = hexed(digest(&SHA1_FOR_LEGACY_USE_ONLY, info_of(metainfo)?).as_ref());
+    let named = read
+        .announce
+        .iter()
+        .chain(read.announce_list.iter().flatten());
+    Some(Described {
+        info_hash,
+        files: files(metainfo)?,
+        hosts: named.filter_map(|address| host(address)).collect(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -93,19 +185,12 @@ pub fn made(name: &str, contents: &[u8], source: &str) -> (Vec<u8>, String) {
 }
 
 /// `bytes` in lowercase hexadecimal.
-fn hexed(bytes: &[u8]) -> String {
+#[must_use]
+pub fn hexed(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut text, byte| {
         let _ = write!(text, "{byte:02x}");
         text
     })
-}
-
-/// The info hash of `metainfo`, where it is as [`made`] makes one.
-#[cfg(test)]
-#[must_use]
-pub fn info_hash(metainfo: &[u8]) -> Option<String> {
-    let info = metainfo.strip_prefix(INFO_FIRST)?.strip_suffix(b"e")?;
-    Some(hexed(digest(&SHA1_FOR_LEGACY_USE_ONLY, info).as_ref()))
 }
 
 /// How the files a torrent describes compare with those an item holds.

@@ -13,6 +13,8 @@ use lemonfiber_ports::service::{
 use serde_json::json;
 
 use super::{credential, read_only, refusal, writable};
+use crate::crossseed::gate::{self, secrets};
+use crate::crossseed::results::Instance;
 use crate::crossseed::testing::{seeded, Directory};
 use crate::crossseed::wiring::{digest, FILE, READ};
 use crate::crossseed::{CrossSeed, Upstream, LINK_DIRECTORY};
@@ -102,6 +104,11 @@ async fn the_client_and_the_indexers_handed_are_told_each_instance_and_hold_once
         Some(Handed::OnRestart)
     );
 
+    let reached_at = |instance: Instance| {
+        let secret = secrets::of(&directory.0, instance).unwrap_or_default();
+        assert!(!secret.is_empty());
+        gate::reached_at("qbittorrent", instance, &secret)
+    };
     let webhook = |instance: &str| {
         format!("http://cross-seed-adapter:8080/lemonfiber/cross-seed/results/{instance}/t")
     };
@@ -113,7 +120,7 @@ async fn the_client_and_the_indexers_handed_are_told_each_instance_and_hold_once
             "skipRecheck": false,
             "autoResumeMaxDownload": 0,
             "includeNonVideos": true,
-            "torrentClients": ["qbittorrent:http://lemon:defghijklmnopq@torrent:8080/"],
+            "torrentClients": [format!("qbittorrent:{}", reached_at(Instance::Live))],
             "useClientTorrents": true,
             "dataDirs": [],
             "linkDirs": [LINK_DIRECTORY],
@@ -128,9 +135,10 @@ async fn the_client_and_the_indexers_handed_are_told_each_instance_and_hold_once
     );
     assert_eq!(
         told(&rehearsal).and_then(|told| told.get("torrentClients").cloned()),
-        Some(json!([
-            "qbittorrent:readonly:http://lemon:defghijklmnopq@torrent:8080/"
-        ]))
+        Some(json!([format!(
+            "qbittorrent:readonly:{}",
+            reached_at(Instance::Rehearsal)
+        )]))
     );
     let mode = std::fs::metadata(directory.0.join(FILE))
         .map(|written| written.permissions().mode() & 0o777);

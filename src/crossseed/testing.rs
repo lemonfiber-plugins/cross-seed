@@ -50,3 +50,27 @@ pub fn seeded(written: Option<&rusqlite::Connection>, statements: &str) {
         "{statements}"
     );
 }
+
+/// The metainfo of a torrent named `name` of files of `sizes` on each of `trackers`.
+pub fn a_torrent(name: &str, sizes: &[u64], trackers: &[&str]) -> Vec<u8> {
+    let text = |said: &str| format!("{}:{said}", said.len());
+    let files: String = sizes
+        .iter()
+        .enumerate()
+        .map(|(at, size)| format!("d6:lengthi{size}e4:pathl{}ee", text(&format!("{at}.mkv"))))
+        .collect();
+    let info = format!(
+        "d5:filesl{files}e4:name{}12:piece lengthi16384e6:pieces0:e",
+        text(name)
+    );
+    let named: String = trackers
+        .iter()
+        .map(|at| format!("l{}e", text(at)))
+        .collect();
+    let first = trackers.first().map(|at| format!("8:announce{}", text(at)));
+    format!(
+        "d{}13:announce-listl{named}e4:info{info}e",
+        first.unwrap_or_default()
+    )
+    .into_bytes()
+}
