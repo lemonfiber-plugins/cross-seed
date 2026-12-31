@@ -9,6 +9,7 @@
 //! matches to the client and links each into the link directory; its rehearsal reaches the
 //! client read-only and saves what it matches instead, linking nothing.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
@@ -22,6 +23,9 @@ use super::LINK_DIRECTORY;
 
 /// The file each instance reads what is handed from, beside its configuration.
 pub const FILE: &str = "lemonfiber.json";
+
+/// The file each instance leaves the digest of what it read from [`FILE`] in as it starts.
+pub const READ: &str = "lemonfiber.read";
 
 /// The file what was last handed is kept in, in the adapter's configuration directory.
 const GIVEN: &str = "given.json";
@@ -113,6 +117,34 @@ impl Wiring {
             .write(&SharedName::new(GIVEN)?, bytes, KEPT)
             .await
     }
+}
+
+/// Whether the instance whose configuration is in `directory` runs with `text`, by the digest
+/// it left of what it read as it started. One that left none is taken to.
+pub async fn runs_with(directory: &Path, text: &[u8]) -> bool {
+    tokio::fs::read_to_string(directory.join(READ))
+        .await
+        .map_or(true, |left| left.trim() == digest(text))
+}
+
+/// The SHA-256 of `text`, in hex.
+#[must_use]
+pub fn digest(text: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, text)
+        .as_ref()
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// Where `feed` is asked, as cross-seed keeps it: its address without a query.
+#[must_use]
+pub fn feed_at(feed: &TorznabFeed) -> Option<String> {
+    Url::parse(&feed.url)
+        .ok()
+        .map(|url| format!("{}{}", url.origin().ascii_serialization(), url.path()))
 }
 
 /// The address `client` is reached at, with its username and password, or why it cannot

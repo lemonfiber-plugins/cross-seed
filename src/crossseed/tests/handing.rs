@@ -13,7 +13,8 @@ use lemonfiber_ports::service::{
 use serde_json::json;
 
 use super::{credential, read_only, refusal, writable};
-use crate::crossseed::testing::Directory;
+use crate::crossseed::testing::{seeded, Directory};
+use crate::crossseed::wiring::{digest, FILE, READ};
 use crate::crossseed::{CrossSeed, Upstream, LINK_DIRECTORY};
 
 /// cross-seed asked through `http`, its configuration and the adapter's at `directory`,
@@ -68,7 +69,7 @@ fn handed_indexers(url: &str) -> CrossSeedIndexers {
 
 /// What `directory`'s instance was told, or none where it was told nothing.
 fn told(directory: &Path) -> Option<serde_json::Value> {
-    let text = std::fs::read(directory.join(crate::crossseed::wiring::FILE)).ok()?;
+    let text = std::fs::read(directory.join(FILE)).ok()?;
     serde_json::from_slice(&text).ok()
 }
 
@@ -131,7 +132,7 @@ async fn the_client_and_the_indexers_handed_are_told_each_instance_and_hold_once
             "qbittorrent:readonly:http://lemon:defghijklmnopq@torrent:8080/"
         ]))
     );
-    let mode = std::fs::metadata(directory.0.join(crate::crossseed::wiring::FILE))
+    let mode = std::fs::metadata(directory.0.join(FILE))
         .map(|written| written.permissions().mode() & 0o777);
     assert_eq!(mode.ok(), Some(0o600));
 }
@@ -196,6 +197,62 @@ async fn what_cross_seed_cannot_take_or_what_cannot_be_written_is_refused_and_no
     );
     writable(&directory.0);
     assert!(unwritten.starts_with("what it is handed could not be written"));
+}
+
+/// cross-seed at `directory` started with what it is told now, as its configuration notes it.
+fn started(directory: &Path) {
+    let read = std::fs::read(directory.join(FILE)).unwrap_or_default();
+    assert!(std::fs::write(directory.join(READ), digest(&read)).is_ok());
+}
+
+/// A restart that failed is owed until cross-seed has read what it was told; the rehearsal,
+/// started again before it, is not what says so.
+#[tokio::test]
+async fn a_restart_owed_is_answered_until_cross_seed_runs_with_what_it_was_told() {
+    let directory = Directory::new("handed-owed");
+    credential(&directory.0);
+    let crossseed = wired(Fake::silent(), &directory.0);
+    let client = handed_client("qbittorrent", false);
+    let rehearsed = handed_client("qbittorrent", true);
+    started(&directory.0);
+
+    let first = crossseed.use_client(&client).await.ok();
+    let rehearsal = crossseed.use_client(&rehearsed).await.ok();
+    let again = crossseed.use_client(&client).await.ok();
+    assert_eq!([first, rehearsal, again], [Some(Handed::OnRestart); 3]);
+
+    started(&directory.0);
+    assert!(std::fs::write(directory.0.join("rehearsal").join(READ), "another").is_ok());
+    let held = crossseed.use_client(&client).await.ok();
+    assert_eq!(held, Some(Handed::Unchanged));
+}
+
+/// The record keeps an indexer handed by address alone; it is answered by the name it was
+/// handed under.
+#[tokio::test]
+async fn an_indexer_handed_is_named_as_it_was_handed() {
+    let (directory, written) = Directory::running("handed-named");
+    credential(&directory.0);
+    seeded(
+        written.as_ref(),
+        "INSERT INTO indexer (url, apikey, active) VALUES ('http://prowlarr:9696/1/api', 'k', 1);",
+    );
+    let crossseed = wired(
+        Fake::by_path(vec![("prowlarr:9696", Answer::reply(200, "<caps/>"))]),
+        &directory.0,
+    );
+    let handed = crossseed
+        .use_indexers(&handed_indexers("http://prowlarr:9696/1/api"))
+        .await;
+    assert_eq!(handed.ok(), Some(Handed::OnRestart));
+
+    let taken = crossseed.credentials().await.ok();
+
+    let named = taken.and_then(|mut taken| taken.indexers.pop());
+    assert_eq!(
+        named.map(|one| (one.name, one.credential)),
+        Some(("Tracker".to_owned(), CredentialTaken::Accepted))
+    );
 }
 
 /// The credentials, the torrent client `client` handed, signed in to through `http`.
