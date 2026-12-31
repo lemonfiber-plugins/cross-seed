@@ -1,0 +1,415 @@
+[
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/gathering.rs",
+  "(ctx.stamp() < from).then_some(from)",
+  "(ctx.stamp() < from && false).then_some(from)",
+  "lemonfiber-core",
+  "no_plan_is_drawn_while_a_play_that_names_no_title"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  ".filter(|row| named && day.plays.contains_key(row))",
+  ".filter(|row| day.plays.contains_key(row))",
+  "lemonfiber-core",
+  "while_history_is_off_a_play_going_on_is_kept_as_counting_it_needs"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "        deleted || sessions.iter().any(|session| session.session == *id)",
+  "        deleted || !named || sessions.iter().any(|session| session.session == *id)",
+  "lemonfiber-core",
+  "while_history_is_off_a_play_going_on_is_kept_as_counting_it_needs"
+ ],
+ [
+  "crates/lemonfiber-core/src/seed/run/automating.rs",
+  "            None => Some(Fed::kept_back(\n                searching(&one),\n                State::Skipped {\n                    reason: format!(\n                        \"{} could not be asked, so it still searches what it was handed before\",\n                        one.asker.name\n                    ),\n                },\n            )),\n",
+  "            None => None,\n",
+  "lemonfiber-core",
+  "a_change_the_cross_seed_tool_could_not_be_told_of"
+ ],
+ [
+  "crates/lemonfiber-core/src/app/putting_back.rs",
+  "if put.is_ok() && undos.iter().any(left_out) {",
+  "if put.is_err() && undos.iter().any(left_out) {",
+  "lemonfiber-core",
+  "an_indexer_kept_out_is_handed_over_at_once_and_again_once_that_is_undone"
+ ],
+ [
+  "crates/lemonfiber-core/src/settings/following.rs",
+  "if changing.contains_key(own::CROSS_SEED_EXCLUDED) {",
+  "if changing.contains_key(\"nothing\") {",
+  "lemonfiber-core",
+  "an_indexer_kept_out_is_handed_over_at_once"
+ ],
+ [
+  "crates/lemonfiber-core/src/settings.rs",
+  "    members_history(ctx).unwrap_or(false)",
+  "    members_history(ctx).unwrap_or(true)",
+  "lemonfiber-core",
+  "a_setting_of_history_that_cannot_be_read_counts_as_off"
+ ],
+ [
+  "crates/lemonfiber-core/src/seed/run/automating.rs",
+  "        Err(why) => {\n            let detail = format!(\"no indexer is handed over: {why}\");\n            return Some(Fed::kept_back(connection, State::Failed { detail }));\n        }",
+  "        Err(_) => Vec::new(),",
+  "lemonfiber-core",
+  "a_list_of_indexers_kept_out_that_cannot_be_read"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/crossseeding/proving.rs",
+  "let Some((from, true)) =",
+  "let Some((from, _)) =",
+  "lemonfiber-core",
+  "an_item_said_to_be_where_nothing_is"
+ ],
+ [
+  "crates/lemonfiber-core/src/seed/run.rs",
+  "    Box::pin(crate::automations::tested(ctx, false)).await;\n",
+  "",
+  "lemonfiber-core",
+  "the_end_of_a_wiring_pass_and_the_hourly_wake_each_run_the_test"
+ ],
+ [
+  "crates/lemonfiber-core/src/app/upkeep.rs",
+  "    Box::pin(crate::automations::tested(ctx, true)).await;\n",
+  "",
+  "lemonfiber-core",
+  "the_end_of_a_wiring_pass_and_the_hourly_wake_each_run_the_test"
+ ],
+ [
+  "crates/lemonfiber-contract/src/wire.rs",
+  "lemonfiber_ports::service::told(&self.detail)",
+  "self.detail.clone()",
+  "lemonfiber-contract",
+  "a_refusal_is_read_without_the_key_its_words_carry"
+ ],
+ [
+  "crates/lemonfiber-core/src/settings/changing.rs",
+  "    if setting == own::MEMBER_HISTORY {",
+  "    if setting == own::MEMBER_HISTORY && setting.is_empty() {",
+  "lemonfiber-core",
+  "turning_members_history_off_says_what_it_costs_cleanup"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "    days.retain(|on, _| into.contains(on));\n",
+  "",
+  "lemonfiber-core",
+  "a_stack_whose_media_server_reports_playback_lists_the_statistics"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/backfill.rs",
+  "let named = |play: &Played| history && recorder.names(&play.account, play.started);",
+  "let named = |_: &Played| history;",
+  "lemonfiber-core",
+  "no_page_of_a_backfill_brings_back"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "    super::forgetting::finished(ctx)?;\n    let named",
+  "    let named",
+  "lemonfiber-core",
+  "a_deletion_cut_off_is_finished"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "play.started <= at || play.started > now",
+  "true",
+  "lemonfiber-core",
+  "a_deletion_cut_off_is_finished"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/store.rs",
+  "            return dropped.map_err(|_| unread);",
+  "            drop(dropped);\n            return Err(unread);",
+  "lemonfiber-core",
+  "a_list_that_cannot_be_read_keeps_no_play"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "        gone.files = record::cleared(ctx);\n",
+  "",
+  "lemonfiber-core",
+  "a_file_beside_the_days_goes_with_them"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/applying.rs",
+  "        files.clear();\n",
+  "",
+  "lemonfiber-core",
+  "an_apply_the_history_is_deleted_during"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup.rs",
+  "if super::playback::deletions(ctx) == Some(self.deletions) {",
+  "if super::playback::deletions(ctx).is_some() {",
+  "lemonfiber-core",
+  "a_plan_is_not_kept_from_a_history_deleted_while"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/gathering.rs",
+  "    heard(plays.listening)?;\n",
+  "",
+  "lemonfiber-core",
+  "no_plan_is_drawn_while_any_of_the_idle_days"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/listening.rs",
+  "            .max(unheard)\n",
+  "",
+  "lemonfiber-core",
+  "no_plan_is_drawn_while_any_of_the_idle_days"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/listening.rs",
+  "            .max(self.missing(there))\n",
+  "",
+  "lemonfiber-core",
+  "no_plan_is_drawn_while_any_of_the_idle_days"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/gathering.rs",
+  "ctx.stamp().since(*at) > PROOF_AGE",
+  "false",
+  "lemonfiber-core",
+  "a_proof_older_than_two_days"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/gathering.rs",
+  "if let Some(from) = unnamed_until(ctx, &unplaced, &shelves.names) {",
+  "if let Some(from) = unnamed_until(ctx, &[], &shelves.names) {",
+  "lemonfiber-core",
+  "a_recent_play_that_was_not_placed"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/placing.rs",
+  "        && called(&item.title) == called(&held.title)",
+  "",
+  "lemonfiber-core",
+  "a_play_keeps_what_the_media_server_placed_it_as"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/listening.rs",
+  "if last.is_none_or(|last| now.since(last) > HEARS_ON) {",
+  "if last.is_none() {",
+  "lemonfiber-core",
+  "a_stretch_nobody_listened_in"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/backfill.rs",
+  ".filter(|_| !again)",
+  ".filter(|_| !again || again)",
+  "lemonfiber-core",
+  "a_stretch_nobody_listened_in"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "        recorder.doubted(heard);\n",
+  "        let _ = heard;\n",
+  "lemonfiber-core",
+  "a_day_whose_file_is_gone"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "record::day_or_aside(ctx, recorder, on)?",
+  "record::day(ctx, on)?",
+  "lemonfiber-core",
+  "a_day_that_cannot_be_read_is_put_aside"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "let jumped = recorder.jumped.is_some();",
+  "let jumped = false;",
+  "lemonfiber-core",
+  "a_clock_that_jumped_ahead"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "|| super::proving::aged(ctx, now)",
+  "|| (false && super::proving::aged(ctx, now))",
+  "lemonfiber-core",
+  "the_record_is_proved_again_each_day"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "return Ok(running.may_be(session).then(|| running.clone()));",
+  "return Ok(Some(running.clone()));",
+  "lemonfiber-core",
+  "a_play_kept_under_nobody_is_told_from_the_next"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback.rs",
+  "day.without(&|play| play.account == account)",
+  "day.without(&|_| false)",
+  "lemonfiber-core",
+  "a_member_taken_out_is_taken_out_of_every_play"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback.rs",
+  "    recorder.took_out(account, ctx.stamp());\n",
+  "",
+  "lemonfiber-core",
+  "a_member_taken_out_is_taken_out_of_every_play"
+ ],
+ [
+  "crates/lemonfiber-core/src/app/remove.rs",
+  "if let Err(problem) = crate::automations::taken_out(ctx, &member.id) {",
+  "if let Err(problem) = crate::automations::taken_out(ctx, \"\") {",
+  "lemonfiber-core",
+  "confirmed_it_takes_her_out_of_the_plays"
+ ],
+ [
+  "crates/lemonfiber-core/src/backup/grounds.rs",
+  "                paths.playback(),\n                paths.cleanup(),\n",
+  "",
+  "lemonfiber-core",
+  "a_capture_holds_no_record_of_plays"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/record.rs",
+  ".map_err(|why| format!(\"a play in it does not say when it was heard: {why}\"))?;",
+  ".unwrap_or(Heard { heard: Instant::EPOCH });",
+  "lemonfiber-core",
+  "a_day_with_a_play_that_does_not_say"
+ ],
+ [
+  "crates/lemonfiber-core/src/storage.rs",
+  "            let _ = std::fs::remove_file(entry.path());\n",
+  "",
+  "lemonfiber-core",
+  "a_probe_another_run_was_cut_off_in"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/crossseeding/proving.rs",
+  "    if held.is_none() {\n        return false;",
+  "    if held.is_none() {\n        return true;",
+  "lemonfiber-core",
+  "a_test_another_run_is_in_the_middle"
+ ],
+ [
+  "crates/lemonfiber-core/src/settings/own.rs",
+  "one == LISTED && !quoted",
+  "one == LISTED || (quoted && one == LISTED)",
+  "lemonfiber-core",
+  "the_indexers_kept_out_of_cross_seeding_are_names"
+ ],
+ [
+  "crates/lemonfiber-api/src/jobs.rs",
+  "entry.names_played.is_none_or(|before| before == deletions)",
+  "entry.names_played.is_none_or(|_| deletions < u64::MAX)",
+  "lemonfiber-api",
+  "a_finished_answer_that_names_what_was_played"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/record.rs",
+  "            if goes(&play) {",
+  "            if goes(&play) && false {",
+  "lemonfiber-core",
+  "nothing_kept_after_a_deletion_names_a_title"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/backfill.rs",
+  "        if named(played) {",
+  "        if named(played) || true {",
+  "lemonfiber-core",
+  "a_backfill_with_members_history_off_files_its_plays_under_nobody"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "    recorder.unname();\n",
+  "",
+  "lemonfiber-core",
+  "nothing_kept_after_a_deletion_names_a_title"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/recording.rs",
+  "    let named = crate::settings::member_history(ctx);\n",
+  "    let named = true;\n",
+  "lemonfiber-core",
+  "history_turned_off_while_the_media_server_answers"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "        let Ok(day) = record::day(ctx, on) else {\n            gone.days.push(on);\n            continue;\n        };\n",
+  "        let day = record::day(ctx, on)?;\n",
+  "lemonfiber-core",
+  "a_day_that_cannot_be_read_keeps_no_other_from_being_deleted"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "        gone.plans = super::super::cleanup::forgotten(ctx, until).err();\n",
+  "",
+  "lemonfiber-core",
+  "deleting_the_history_takes_the_plan"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/playback/forgetting.rs",
+  "        recorder.doubted(heard.unwrap_or_else(|| ctx.stamp()));\n",
+  "        let _ = heard;\n",
+  "lemonfiber-core",
+  "a_day_a_deletion_could_not_read_holds_cleanup_back"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "ctx.stamp().since(at) < idle)",
+  "ctx.stamp().since(at) < idle.min(0))",
+  "lemonfiber-core",
+  "a_play_the_server_holds_within_the_idle_days"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "if whole && held && agrees",
+  "if (whole || true) && held && agrees",
+  "lemonfiber-core",
+  "what_the_server_does_not_say_draws_no_plan"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "if whole && held && agrees",
+  "if whole && (held || true) && agrees",
+  "lemonfiber-core",
+  "an_episode_the_server_does_not_hold"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "if whole && held && agrees",
+  "if whole && held && (agrees || true)",
+  "lemonfiber-core",
+  "what_the_server_does_not_say_draws_no_plan"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "candidate.evidence.last_played.max(at)",
+  "candidate.evidence.last_played.min(at)",
+  "lemonfiber-core",
+  "a_plan_says_the_last_play_the_server_holds"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup.rs",
+  "        Some(doubt) => asking::borne_out(ctx, read, doubt, titles).await?,\n",
+  "        Some(_) => asking::Stood {\n            titles,\n            held_back: None,\n        },\n",
+  "lemonfiber-core",
+  "no_plan_is_drawn_while_any_of_the_idle_days_was_not_recorded"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "    let whole = plays.whole\n        && read",
+  "    let whole = read",
+  "lemonfiber-core",
+  "what_the_server_does_not_say_draws_no_plan"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "play.at.later(DAY) >= *heard",
+  "play.at.later(DAY) >= heard.earlier(u64::MAX)",
+  "lemonfiber-core",
+  "what_the_server_does_not_say_draws_no_plan"
+ ],
+ [
+  "crates/lemonfiber-core/src/automations/cleanup/asking.rs",
+  "                !play.by_name\n                    && play.episode",
+  "                play.episode",
+  "lemonfiber-core",
+  "what_the_server_does_not_say_draws_no_plan"
+ ]
+]
