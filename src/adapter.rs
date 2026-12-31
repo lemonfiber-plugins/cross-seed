@@ -8,7 +8,7 @@ use lemonfiber_adapter_kit::{Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
 use lemonfiber_contract::capabilities::torrent;
 
-use crate::crossseed::{own_file, results, CrossSeed};
+use crate::crossseed::{gate, own_file, results, CrossSeed};
 
 /// Where cross-seed's configuration directory is, in the adapter's container, which the
 /// adapter shares.
@@ -74,14 +74,15 @@ pub fn kit(key: String, crossseed: Arc<CrossSeed>) -> Kit {
         .serving(torrent::crossseed::served(crossseed))
 }
 
-/// Every route: the contract under `key`, the results `crossseed` hears, and the torrent its
-/// rehearsal is offered while a test runs.
+/// Every route: the contract under `key`, the results `crossseed` hears, the torrent its
+/// rehearsal is offered while a test runs, and the way through to the torrent client.
 pub fn router(key: String, crossseed: Arc<CrossSeed>) -> Router {
-    let (heard, offered) = (crossseed.results(), crossseed.offered());
+    let (heard, offered, gate) = (crossseed.results(), crossseed.offered(), crossseed.gate());
     kit(key, crossseed)
         .router()
-        .merge(results::router(heard))
+        .merge(results::router(heard, Arc::clone(&gate)))
         .merge(own_file::router(offered))
+        .merge(gate::router(gate))
 }
 
 #[cfg(test)]

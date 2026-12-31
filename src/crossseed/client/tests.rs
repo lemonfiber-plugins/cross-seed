@@ -55,6 +55,9 @@ async fn a_client_that_refuses_or_does_not_answer_says_which() {
             "{protocol}: {said}"
         );
 
+        let unknown = why(client.called("session-close", &serde_json::json!({})).await);
+        assert!(unknown.starts_with("the torrent client "), "{unknown}");
+
         let wrong = CrossSeedClient {
             credential: Credential::UserPass {
                 username: "somebody".to_owned(),

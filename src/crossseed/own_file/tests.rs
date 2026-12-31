@@ -3,7 +3,9 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request as Asked, StatusCode};
 use lemonfiber_fixtures::http::{Answer, Fake};
-use lemonfiber_ports::service::{CrossSeedFileTested, TestFileMatch, CROSS_SEED_TEST_FILE};
+use lemonfiber_ports::service::{
+    Credential, CrossSeedFileTested, TestFileMatch, CROSS_SEED_TEST_FILE,
+};
 use tower::ServiceExt as _;
 
 use super::{router, Offered, Rehearsal, Testing, OFFERED, OFFERING};
@@ -159,6 +161,28 @@ async fn a_client_that_does_not_take_the_torrent_leaves_nothing_behind() {
     assert_eq!(why, "the torrent client refused torrent-add");
     assert_eq!(left, None);
     assert!(http.requests().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_is_not_there_or_takes_no_call_is_said_and_nothing_is_asked() {
+    for (protocol, said) in [
+        (QBITTORRENT, "the torrent client did not answer"),
+        (TRANSMISSION, "the torrent client answered 401"),
+    ] {
+        let output = Directory::new("own-file-unreached");
+        let answer = Answer::reply(200, "");
+        let (mut testing, http) = testing(protocol, &Shared::default(), answer, &output).await;
+        if protocol == QBITTORRENT {
+            testing.client.port = 1;
+        }
+        testing.client.credential = Credential::UserPass {
+            username: "somebody".to_owned(),
+            password: "else".to_owned(),
+        };
+
+        assert_eq!(unmatched(testing.run().await), (said.to_owned(), None));
+        assert!(http.requests().is_empty(), "{protocol}");
+    }
 }
 
 #[tokio::test]

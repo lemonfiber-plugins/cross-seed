@@ -779,4 +779,38 @@ async fn a_record_that_cannot_be_read_is_refused_by_name() {
 
     assert!(refusal(crossseed_at(&directory.0).paths().await)
         .starts_with("its record could not be read"));
+    let record = super::record::Record::in_directory(&directory.0);
+    assert!(record.answered("a1", 0).is_err());
+    assert!(record.searched("a1", 0).is_err());
+    assert!(record
+        .hosts_beside(&std::iter::once("one.example".to_owned()).collect())
+        .is_err());
+}
+
+#[tokio::test]
+async fn a_match_refused_as_its_data_seeds_on_its_tracker_is_skipped_and_says_so() {
+    let (directory, written) = Directory::running("matches-doubled");
+    seeded(
+        written.as_ref(),
+        &format!(
+            "INSERT INTO searchee (id, name) VALUES (1, 'Film.2024');
+             INSERT INTO decision (searchee_id, guid, info_hash, decision, last_seen) VALUES
+               (1, 'https://one.example/dl/1', 'a1', 'MATCH', {LATER});"
+        ),
+    );
+    let refused = json!([outcome("a1", "One", "FAILURE", None)]);
+    posted(&directory.0, "live", &refused);
+    assert!(std::fs::write(directory.0.join("doubled.json"), r#"["a1"]"#).is_ok());
+    kept(&directory.0, PASS).await;
+
+    let matched = crossseed_at(&directory.0).matches().await;
+
+    let decided: Vec<_> = matched
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|item| item.matches)
+        .map(|one| one.decision)
+        .collect();
+    let why = super::gate::DOUBLED.to_owned();
+    assert_eq!(decided, [MatchDecision::Skipped { why }]);
 }

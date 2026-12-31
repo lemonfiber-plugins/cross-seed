@@ -23,6 +23,8 @@ use axum::Router;
 use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
 use serde::{Deserialize, Serialize};
 
+use super::gate::Gate;
+
 /// Where cross-seed posts its notifications, on the adapter, before the instance and the
 /// token.
 pub const PATH: &str = "/lemonfiber/cross-seed/results";
@@ -44,6 +46,10 @@ pub const PATH_LONGEST: usize = 4096;
 
 /// The mode the outcomes are kept with: the adapter's alone.
 const KEPT: u32 = 0o600;
+
+/// The file each torrent refused as doubled is kept in, in the adapter's configuration
+/// directory.
+const DOUBLED: &str = "doubled.json";
 
 /// The event a notification of results names.
 const RESULTS: &str = "RESULTS";
@@ -68,7 +74,8 @@ impl Instance {
     }
 
     /// The instance a path segment names.
-    fn named(segment: &str) -> Option<Self> {
+    #[must_use]
+    pub fn named(segment: &str) -> Option<Self> {
         [Self::Live, Self::Rehearsal]
             .into_iter()
             .find(|instance| instance.segment() == segment)
@@ -149,6 +156,7 @@ pub struct Results {
     directory: PathBuf,
     live: Mutex<VecDeque<Outcome>>,
     rehearsal: Mutex<VecDeque<Outcome>>,
+    doubled: Mutex<VecDeque<String>>,
 }
 
 impl Results {
@@ -166,7 +174,40 @@ impl Results {
             directory: directory.to_path_buf(),
             live: Mutex::new(read(Instance::Live)),
             rehearsal: Mutex::new(read(Instance::Rehearsal)),
+            doubled: Mutex::new(
+                std::fs::read(directory.join(DOUBLED))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .unwrap_or_default(),
+            ),
         }
+    }
+
+    /// Whether the torrent `info_hash` was last refused as its data seeds on its tracker
+    /// already.
+    #[must_use]
+    pub fn is_doubled(&self, info_hash: &str) -> bool {
+        let held = self.doubled.lock().unwrap_or_else(PoisonError::into_inner);
+        held.iter().any(|one| one.eq_ignore_ascii_case(info_hash))
+    }
+
+    /// Note whether the torrent `info_hash` was refused as its data seeds on its tracker
+    /// already, kept where that is news and it can be.
+    pub async fn doubled(&self, info_hash: &str, refused: bool) {
+        if self.is_doubled(info_hash) == refused {
+            return;
+        }
+        let kept = {
+            let mut held = self.doubled.lock().unwrap_or_else(PoisonError::into_inner);
+            held.retain(|one| !one.eq_ignore_ascii_case(info_hash));
+            if refused {
+                held.push_back(info_hash.to_owned());
+            }
+            let over = held.len().saturating_sub(MOST);
+            held.drain(..over);
+            serde_json::to_vec(&*held).unwrap_or_default()
+        };
+        let _ = self.written(DOUBLED, kept).await;
     }
 
     /// The outcomes held for `instance`.
@@ -225,8 +266,13 @@ impl Results {
     /// Keep what `instance` holds, `kept`, owner-only in the adapter's configuration
     /// directory.
     async fn keep(&self, instance: Instance, kept: Vec<u8>) -> Result<(), Unshared> {
+        self.written(&instance.file(), kept).await
+    }
+
+    /// Write `kept` to `file` in the adapter's configuration directory, owner-only.
+    async fn written(&self, file: &str, kept: Vec<u8>) -> Result<(), Unshared> {
         Shared::at(&self.directory)
-            .write(&SharedName::new(&instance.file())?, kept, KEPT)
+            .write(&SharedName::new(file)?, kept, KEPT)
             .await
     }
 
@@ -248,17 +294,17 @@ impl Results {
     }
 }
 
-/// The route cross-seed posts its notifications to.
-pub fn router(results: Arc<Results>) -> Router {
+/// The route cross-seed posts its notifications to, what `gate` refused let go of after each.
+pub fn router(results: Arc<Results>, gate: Arc<Gate>) -> Router {
     Router::new()
         .route(&format!("{PATH}/{{instance}}/{{token}}"), post(posted))
         .layer(DefaultBodyLimit::max(LARGEST))
-        .with_state(results)
+        .with_state((results, gate))
 }
 
 /// One notification posted.
 async fn posted(
-    State(results): State<Arc<Results>>,
+    State((results, gate)): State<(Arc<Results>, Arc<Gate>)>,
     Segments((instance, token)): Segments<(String, String)>,
     body: Bytes,
 ) -> StatusCode {
@@ -273,7 +319,10 @@ async fn posted(
     };
     match results.heard(instance, &body) {
         Ok(kept) => match results.keep(instance, kept).await {
-            Ok(()) => StatusCode::NO_CONTENT,
+            Ok(()) => {
+                gate.let_go().await;
+                StatusCode::NO_CONTENT
+            }
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
         },
         Err(answered) => answered,

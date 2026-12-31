@@ -42,7 +42,7 @@ fn feed(url: &str) -> TorznabFeed {
 }
 
 fn told(given: &Given, instance: Instance, webhook: Option<&str>) -> Value {
-    rendered(given, instance, webhook)
+    rendered(given, instance, "s3cret", webhook)
         .ok()
         .and_then(|text| serde_json::from_slice(&text).ok())
         .unwrap_or_default()
@@ -66,7 +66,7 @@ fn cross_seed_adds_to_the_client_and_links_while_its_rehearsal_only_reads_it_and
             "skipRecheck": false,
             "autoResumeMaxDownload": 0,
             "includeNonVideos": true,
-            "torrentClients": ["qbittorrent:http://lemon%40fiber:defg%3A%3B%3C%3D%3E%3F%40@qbittorrent:8080/"],
+            "torrentClients": ["qbittorrent:http://cross-seed:s3cret@cross-seed-adapter:8080/client/live/qbittorrent"],
             "useClientTorrents": true,
             "dataDirs": [],
             "linkDirs": ["/data/downloads/cross-seed"],
@@ -83,7 +83,7 @@ fn cross_seed_adds_to_the_client_and_links_while_its_rehearsal_only_reads_it_and
             "skipRecheck": false,
             "autoResumeMaxDownload": 0,
             "includeNonVideos": true,
-            "torrentClients": ["qbittorrent:readonly:http://lemon%40fiber:defg%3A%3B%3C%3D%3E%3F%40@qbittorrent:8080/"],
+            "torrentClients": ["qbittorrent:readonly:http://cross-seed:s3cret@cross-seed-adapter:8080/client/rehearsal/qbittorrent"],
             "useClientTorrents": true,
             "dataDirs": [],
             "linkDirs": [],
@@ -103,7 +103,7 @@ fn transmission_is_reached_at_its_rpc_and_nothing_handed_tells_how_to_match_alon
     assert_eq!(
         told(&given, Instance::Live, None).get("torrentClients"),
         Some(&json!([
-            "transmission:http://lemon:defghijklmnopq@qbittorrent:8080/transmission/rpc"
+            "transmission:http://cross-seed:s3cret@cross-seed-adapter:8080/client/live/transmission/rpc"
         ]))
     );
     assert_eq!(
@@ -116,9 +116,8 @@ fn transmission_is_reached_at_its_rpc_and_nothing_handed_tells_how_to_match_alon
             "includeNonVideos": true,
         })
     );
-    assert!(
-        rendered(&Given::default(), Instance::Live, None).is_ok_and(|text| text.ends_with(b"}\n"))
-    );
+    assert!(rendered(&Given::default(), Instance::Live, "", None)
+        .is_ok_and(|text| text.ends_with(b"}\n")));
 }
 
 #[test]
@@ -144,14 +143,14 @@ fn a_client_cross_seed_cannot_add_to_or_a_feed_that_is_no_address_is_refused_wit
         indexers: Some(vec![feed("not an address")]),
     };
     assert_eq!(
-        rendered(&given, Instance::Live, None).err(),
+        rendered(&given, Instance::Live, "", None).err(),
         Some("the feed of Tracker is not an address".to_owned())
     );
     let given = Given {
         client: Some(unaddressed),
         indexers: None,
     };
-    assert!(rendered(&given, Instance::Live, None).is_err());
+    assert!(rendered(&given, Instance::Live, "", None).is_err());
 }
 
 #[tokio::test]

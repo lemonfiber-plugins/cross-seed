@@ -9,6 +9,7 @@
 //! where the client holds nothing, [`own_file`] matches two torrents of a file the core wrote.
 
 pub mod client;
+pub mod gate;
 pub mod own_file;
 pub mod pass;
 pub mod record;
@@ -39,6 +40,7 @@ use lemonfiber_ports::service::{
 };
 
 use self::client::{Torrent, TorrentClient};
+use self::gate::{secrets, Gate};
 use self::own_file::{unmatched, Offered, Rehearsal, Testing};
 use self::pass::{Kept, Started, EVERY};
 use self::record::{Decided, Record, Unread};
@@ -113,6 +115,7 @@ pub struct CrossSeed {
     http: Arc<dyn Http>,
     web: reqwest::Client,
     offered: Arc<Offered>,
+    gate: Arc<Gate>,
     results: Arc<Results>,
     kept: Kept,
     wiring: Wiring,
@@ -129,6 +132,13 @@ impl CrossSeed {
         configuration: &Path,
         data: &Path,
     ) -> Self {
+        let results = Arc::new(Results::kept_in(configuration));
+        let gate = Gate::new(
+            web.clone(),
+            configuration,
+            &live.directory,
+            Arc::clone(&results),
+        );
         Self {
             live,
             rehearsal,
@@ -137,7 +147,8 @@ impl CrossSeed {
             http,
             web,
             offered: Arc::default(),
-            results: Arc::new(Results::kept_in(configuration)),
+            gate: Arc::new(gate),
+            results,
             kept: Kept::in_directory(configuration),
             wiring: Wiring::in_directory(configuration),
         }
@@ -193,6 +204,12 @@ impl CrossSeed {
     #[must_use]
     pub fn offered(&self) -> Arc<Offered> {
         Arc::clone(&self.offered)
+    }
+
+    /// The way through to the torrent client.
+    #[must_use]
+    pub fn gate(&self) -> Arc<Gate> {
+        Arc::clone(&self.gate)
     }
 
     /// What cross-seed has posted about its results.
@@ -376,7 +393,13 @@ impl CrossSeed {
                 kind: CrossSeedLink::Hardlink,
             }),
             Some(SAVED) => Some(MatchDecision::WouldAdd),
-            Some(FAILURE) => outcome.and_then(|outcome| self.refused(outcome)),
+            Some(FAILURE) => outcome.and_then(|outcome| {
+                if self.results.is_doubled(&outcome.info_hash) {
+                    let why = gate::DOUBLED.to_owned();
+                    return Some(MatchDecision::Skipped { why });
+                }
+                self.refused(outcome)
+            }),
             _ if dry_run => Some(MatchDecision::WouldAdd),
             _ => None,
         }
@@ -419,16 +442,25 @@ impl CrossSeed {
     ) -> Result<Handed, Failure> {
         let mut given = self.wiring.given().await;
         change(&mut given);
+        let unwritten = |why: lemonfiber_adapter_kit::shared::Unshared| {
+            refused(&format!("what it is handed could not be written: {why}"))
+        };
+        if !dry_run {
+            secrets::made(&self.configuration)
+                .await
+                .map_err(unwritten)?;
+        }
         let (mut told, mut owed) = (Vec::new(), false);
         for (upstream, instance) in [
             (&self.live, Instance::Live),
             (&self.rehearsal, Instance::Rehearsal),
         ] {
+            let secret = secrets::of(&self.configuration, instance).unwrap_or_default();
             let webhook = self
                 .results
                 .path_for(instance)
                 .map(|path| format!("{}{path}", crate::adapter::REACHED_AT));
-            let text = wiring::rendered(&given, instance, webhook.as_deref())
+            let text = wiring::rendered(&given, instance, &secret, webhook.as_deref())
                 .map_err(|why| refused(&why))?;
             let held = tokio::fs::read(upstream.directory.join(wiring::FILE))
                 .await
@@ -447,9 +479,6 @@ impl CrossSeed {
         if dry_run {
             return Ok(handed);
         }
-        let unwritten = |why: lemonfiber_adapter_kit::shared::Unshared| {
-            refused(&format!("what it is handed could not be written: {why}"))
-        };
         for (directory, text) in &told {
             let name = SharedName::new(wiring::FILE).map_err(unwritten)?;
             Shared::at(directory)
@@ -740,9 +769,8 @@ impl CrossSeeding for CrossSeed {
             contents,
             directory,
         };
-        tokio::spawn(testing.run())
-            .await
-            .map_err(|_| refused("the test ended before it was done"))
+        let tested = tokio::spawn(testing.run()).await;
+        Ok(tested.unwrap_or_else(|_| unmatched("the test ended before it was done", None)))
     }
 
     async fn use_client(&self, given: &CrossSeedClient) -> Result<Handed, Failure> {

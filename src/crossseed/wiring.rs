@@ -176,12 +176,21 @@ pub fn client_url(client: &CrossSeedClient) -> Result<Url, String> {
         .ok_or_else(|| format!("{}:{} is not an address", client.host, client.port))
 }
 
-/// The torrent client as cross-seed lists it: its protocol, `readonly:` where it is only
-/// read, and its address.
-fn client_entry(client: &CrossSeedClient, read_only: bool) -> Result<String, String> {
-    let url = client_url(client)?;
-    let only = if read_only { "readonly:" } else { "" };
-    Ok(format!("{}:{only}{}", client.protocol.0, url.as_str()))
+/// The torrent client as `instance` lists it: its protocol, `readonly:` where it is only read,
+/// and the way through the adapter to it, with the `secret` made for that instance.
+fn client_entry(
+    client: &CrossSeedClient,
+    instance: Instance,
+    secret: &str,
+) -> Result<String, String> {
+    client_url(client)?;
+    let only = match instance {
+        Instance::Live => "",
+        Instance::Rehearsal => "readonly:",
+    };
+    let protocol = &client.protocol.0;
+    let at = super::gate::reached_at(protocol, instance, secret);
+    Ok(format!("{protocol}:{only}{at}"))
 }
 
 /// The feed as cross-seed lists it: its address with its key.
@@ -191,8 +200,8 @@ fn feed_entry(feed: &TorznabFeed) -> Result<String, String> {
         .map_err(|_| format!("the feed of {} is not an address", feed.name))
 }
 
-/// The file `instance` reads what is handed from, with `given`, posting its results to
-/// `webhook` where there is one.
+/// The file `instance` reads what is handed from, with `given`, reaching the torrent client
+/// with `secret` and posting its results to `webhook` where there is one.
 ///
 /// # Errors
 ///
@@ -200,6 +209,7 @@ fn feed_entry(feed: &TorznabFeed) -> Result<String, String> {
 pub fn rendered(
     given: &Given,
     instance: Instance,
+    secret: &str,
     webhook: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut told = matching();
@@ -207,7 +217,7 @@ pub fn rendered(
         let adds = instance == Instance::Live;
         told.insert(
             "torrentClients".to_owned(),
-            json!([client_entry(client, !adds)?]),
+            json!([client_entry(client, instance, secret)?]),
         );
         told.insert("useClientTorrents".to_owned(), json!(true));
         told.insert("dataDirs".to_owned(), json!([]));
