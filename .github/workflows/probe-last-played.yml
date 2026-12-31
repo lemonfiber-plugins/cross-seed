@@ -1,0 +1,29 @@
+name: probe-last-played
+on:
+  push:
+    branches: [probe/last-played]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: jellyfin
+            image: docker.io/jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db
+          - kind: emby
+            image: docker.io/emby/embyserver@sha256:71bbeb6916beea15ccd81c4ea85de0b5e83bce3ee8584dc66a313aef16df3a09
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Five films of twenty minutes, made here
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq ffmpeg >/dev/null
+          for n in Alpha Bravo Charlie Delta Echo; do mkdir -p "/tmp/films/$n Probe (2010)"; done
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=128x72:rate=2 -f lavfi -i anullsrc -t 1200 -c:v libx264 -preset ultrafast -c:a aac -b:a 16k /tmp/one.mp4
+          for n in Alpha Bravo Charlie Delta Echo; do cp /tmp/one.mp4 "/tmp/films/$n Probe (2010)/$n Probe (2010).mp4"; done
+      - run: python3 .github/lastplayed.py ${{ matrix.kind }} ${{ matrix.image }} 8096
