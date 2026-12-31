@@ -1,0 +1,24 @@
+name: probe-gate
+on:
+  push:
+    branches: [probe/gate]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: qbittorrent
+            image: lscr.io/linuxserver/qbittorrent@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
+          - kind: transmission
+            image: lscr.io/linuxserver/transmission@sha256:3a8ecd4ebbc9ec657ccddba674a067db20eb28a25d61146698580d724599c7cb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --bin cross-seed-adapter
+      - run: python3 .github/gate.py ${{ matrix.kind }} ${{ matrix.image }} ghcr.io/cross-seed/cross-seed@sha256:9485158e070d710118140c5b043b2e9f1217b6e97d5b6455febcef912d54a967 "$PWD/target/debug/cross-seed-adapter"
