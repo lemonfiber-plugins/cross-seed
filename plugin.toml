@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/d73342e32fff8d5c316861863ef80791fa17e048/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/f8e164f6a602fcc4d58e42969668043a1752e40b/contract/plugin-manifest.schema.json
 # cross-seed, which the bundle offers and does not ship. The adapter this repository
 # builds speaks lemonfiber's torrent.crossseed contract in front of it: it reads
 # cross-seed's record read-only, asks its API with the key lemonfiber minted, and hears
@@ -76,6 +76,19 @@ takes_data    = true
 data_ro       = true
 user_mode     = "uid"
 upstream      = { api_key = { secret = "upstream-key" }, token = { secret = "results-token" } }
+
+[service.offers."torrent.crossseed@1"]
+operations = [
+  "credentials",
+  "matches",
+  "pass",
+  "paths",
+  "search",
+  "test_file",
+  "test_match",
+  "use_client",
+  "use_indexers",
+]
 
 [[secret]]
 id     = "upstream-key"
