@@ -64,7 +64,7 @@ digest        = "sha256:a563f8e2a3210967251b9887939b050c48ec3944dd4254b4a245cb43
 tag           = "main-9ed4b5040e50"
 criticality   = "enhancing"
 reaches       = ""
-asks_for      = "Nothing beyond this machine. It answers lemonfiber's torrent.crossseed contract in front of cross-seed, beside it: it writes the torrent client and the indexers lemonfiber hands it into cross-seed's configuration, asks cross-seed over its API with the key lemonfiber minted, reads cross-seed's record read-only, and hears what cross-seed does with each match from the results it posts."
+asks_for      = "Nothing beyond this machine. It answers lemonfiber's torrent.crossseed contract in front of cross-seed, beside it: it writes the torrent client and the indexers lemonfiber hands it into cross-seed's configuration, signs in to that client and asks each of those indexers what it can search, to say whether each takes the credential cross-seed holds, asks cross-seed over its API with the key lemonfiber minted, reads cross-seed's record read-only, and hears what cross-seed does with each match from the results it posts."
 config_path   = "/config"
 listens       = 8080
 speaks        = ["torrent.crossseed@1"]
@@ -96,6 +96,17 @@ native     = ["qbittorrent", "transmission"]
 
 [[ask]]
 service    = "cross-seed"
+capability = "indexer.search"
+native     = "servarr"
+each       = true
+
+[[ask]]
+service    = "cross-seed-adapter"
+capability = "download.torrent"
+native     = ["qbittorrent", "transmission"]
+
+[[ask]]
+service    = "cross-seed-adapter"
 capability = "indexer.search"
 native     = "servarr"
 each       = true

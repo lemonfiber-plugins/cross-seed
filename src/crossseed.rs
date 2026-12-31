@@ -339,10 +339,10 @@ impl CrossSeed {
         Some(torrent::compared(&described, &held.files))
     }
 
-    /// Whether `indexer` takes its key: it answers its capabilities when asked with it.
     /// What was last handed, changed by `change`, told each instance: unchanged where each
-    /// already holds it, and otherwise in force once each restarts, and on a dry run
-    /// written nowhere.
+    /// already holds it and cross-seed runs with it, and otherwise in force once each
+    /// restarts, and on a dry run written nowhere. The rehearsal is started again before
+    /// cross-seed, so a cross-seed running with it owes neither a restart.
     async fn handing(
         &self,
         dry_run: bool,
@@ -350,7 +350,7 @@ impl CrossSeed {
     ) -> Result<Handed, Failure> {
         let mut given = self.wiring.given().await;
         change(&mut given);
-        let mut told = Vec::new();
+        let (mut told, mut owed) = (Vec::new(), false);
         for (upstream, instance) in [
             (&self.live, Instance::Live),
             (&self.rehearsal, Instance::Rehearsal),
@@ -366,9 +366,11 @@ impl CrossSeed {
                 .ok();
             if held.as_deref() != Some(text.as_slice()) {
                 told.push((&upstream.directory, text));
+            } else if instance == Instance::Live {
+                owed = !wiring::runs_with(&upstream.directory, &text).await;
             }
         }
-        let handed = if told.is_empty() {
+        let handed = if told.is_empty() && !owed {
             Handed::Unchanged
         } else {
             Handed::OnRestart
@@ -441,6 +443,8 @@ impl CrossSeed {
         asked.unwrap_or_else(|_| refused("it did not answer"))
     }
 
+    /// Whether the indexer at `url` takes `key`: it answers its capabilities when asked with
+    /// it.
     async fn taken(&self, url: &str, key: &str) -> CredentialTaken {
         let Ok(asked) = reqwest::Url::parse_with_params(url, [("t", "caps"), ("apikey", key)])
         else {
@@ -547,11 +551,15 @@ impl CrossSeeding for CrossSeed {
     }
 
     async fn credentials(&self) -> Result<CrossSeedCredentials, Failure> {
+        let handed = self.wiring.given().await.indexers.unwrap_or_default();
         let mut indexers = Vec::new();
         for indexer in self.live.record().indexers().map_err(unread)? {
+            let named = handed
+                .iter()
+                .find(|feed| wiring::feed_at(feed).as_ref() == Some(&indexer.url));
             indexers.push(IndexerCredential {
                 credential: self.taken(&indexer.url, &indexer.key).await,
-                name: indexer.name,
+                name: named.map_or(indexer.name, |feed| feed.name.clone()),
             });
         }
         Ok(CrossSeedCredentials {

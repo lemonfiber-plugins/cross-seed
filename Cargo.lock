@@ -271,6 +271,7 @@ dependencies = [
  "lemonfiber-plugin",
  "lemonfiber-ports",
  "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_bencode",

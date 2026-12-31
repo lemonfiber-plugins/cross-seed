@@ -37,8 +37,9 @@ says how the catalogue pins this repository and how lemonfiber carries it.
   directory and write `lemonfiber.json` into each instance's from it whole, owner-only;
   `config.js` spreads that file last, so what the operator sets there by hand stands
   until lemonfiber hands the same key. cross-seed reads its configuration only as it
-  starts, so a file written anew answers `on-restart`, one already holding it
-  `unchanged`, and a dry run writes nothing.
+  starts, and leaves the digest of what it read in `lemonfiber.read`. So a file written
+  anew answers `on-restart`, as does one cross-seed does not run with yet, one it runs
+  with `unchanged`, and a dry run writes nothing.
 - **How cross-seed matches and links is the adapter's.** `lemonfiber.json` sets it for
   both instances over whatever `config.js` says: `partial` matching, hardlinks only, every
   piece checked before a match seeds, and nothing resumed short of complete, so a match

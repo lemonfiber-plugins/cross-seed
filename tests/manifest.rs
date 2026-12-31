@@ -68,8 +68,9 @@ fn the_adapter_names_the_image_of_the_cross_seed_it_fronts() {
     assert_eq!(named, fronted);
 }
 
-/// The core hands a tool what its plugin asks for and nothing else, so each ask here is one of
-/// the lists the adapter is handed.
+/// The core hands a tool what its plugin asks for and nothing else, so each ask of cross-seed's
+/// is one of the lists its adapter is handed. A service shares a network with what it asks for
+/// alone, so the adapter asks for the same to say whether each takes its credential.
 #[test]
 fn it_asks_for_everything_the_adapter_is_handed() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.toml"))
@@ -94,15 +95,9 @@ fn it_asks_for_everything_the_adapter_is_handed() {
             )
         })
         .collect();
-    assert_eq!(
-        asks,
-        [
-            (
-                "cross-seed".to_owned(),
-                "download.torrent".to_owned(),
-                false
-            ),
-            ("cross-seed".to_owned(), "indexer.search".to_owned(), true),
-        ]
-    );
+    let expected = ["cross-seed", "cross-seed-adapter"].map(|service| {
+        [("download.torrent", false), ("indexer.search", true)]
+            .map(|(capability, each)| (service.to_owned(), capability.to_owned(), each))
+    });
+    assert_eq!(asks, expected.concat());
 }
