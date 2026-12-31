@@ -1,7 +1,6 @@
 use lemonfiber_ports::service::{Credential, CrossSeedClient};
 
-use super::faked::{answering, web, whole, within, Shared};
-use super::TorrentClient;
+use super::faked::{answering, clients, whole, within, Shared};
 use crate::crossseed::torrent::made;
 use crate::crossseed::wiring::{QBITTORRENT, TRANSMISSION};
 
@@ -18,7 +17,7 @@ async fn a_torrent_is_added_to_either_client_and_taken_out_again_leaving_the_oth
         let film = whole("Film.2024", "ff", "/data/downloads", 7);
         within(&holding, |held| held.torrents.push(film.clone()));
         let given = answering(protocol, &holding).await;
-        let signed_in = TorrentClient::signed_in(web(), &given).await;
+        let signed_in = clients().signed_in(&given).await;
         assert!(signed_in.is_ok(), "{protocol}: {:?}", signed_in.err());
         let Ok(mut client) = signed_in else { return };
 
@@ -42,7 +41,7 @@ async fn a_client_that_refuses_or_does_not_answer_says_which() {
         let holding = Shared::default();
         within(&holding, |held| held.refuses = true);
         let given = answering(protocol, &holding).await;
-        let Ok(mut client) = TorrentClient::signed_in(web(), &given).await else {
+        let Ok(mut client) = clients().signed_in(&given).await else {
             unreachable!("{protocol} takes its credential")
         };
         let said = why(client.add(&metainfo, "/data").await);
@@ -65,7 +64,7 @@ async fn a_client_that_refuses_or_does_not_answer_says_which() {
             },
             ..given.clone()
         };
-        let said = match TorrentClient::signed_in(web(), &wrong).await {
+        let said = match clients().signed_in(&wrong).await {
             Ok(mut client) => why(client.held().await),
             Err(why) => why,
         };
@@ -79,7 +78,7 @@ async fn a_client_that_refuses_or_does_not_answer_says_which() {
         );
 
         let silent = CrossSeedClient { port: 1, ..given };
-        let said = match TorrentClient::signed_in(web(), &silent).await {
+        let said = match clients().signed_in(&silent).await {
             Ok(mut client) => why(client.held().await),
             Err(why) => why,
         };
@@ -94,7 +93,7 @@ async fn a_client_handed_with_a_key_alone_is_not_signed_in_to() {
         ..answering(QBITTORRENT, &Shared::default()).await
     };
 
-    let refused = TorrentClient::signed_in(web(), &given).await;
+    let refused = clients().signed_in(&given).await;
 
     assert!(refused.is_err_and(|why| why.contains("a username and password")));
 }

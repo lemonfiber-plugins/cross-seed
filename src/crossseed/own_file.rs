@@ -20,6 +20,7 @@ use lemonfiber_ports::service::{
 };
 use tokio::sync::Mutex;
 
+use super::client::signing::SigningIn;
 use super::client::TorrentClient;
 use super::torrent;
 
@@ -98,7 +99,7 @@ pub struct Testing {
     /// What the rehearsal is asked over.
     pub http: Arc<dyn Http>,
     /// What the torrent client is asked over.
-    pub web: reqwest::Client,
+    pub clients: Arc<SigningIn>,
     /// The torrent client.
     pub client: CrossSeedClient,
     /// The rehearsal instance.
@@ -117,7 +118,7 @@ impl Testing {
         let _turn = self.offered.turn.lock().await;
         let (holding, held) = torrent::made(CROSS_SEED_TEST_FILE, &self.contents, HOLDING);
         let (offering, offered) = torrent::made(CROSS_SEED_TEST_FILE, &self.contents, OFFERING);
-        let mut client = match TorrentClient::signed_in(self.web.clone(), &self.client).await {
+        let mut client = match self.clients.signed_in(&self.client).await {
             Ok(client) => client,
             Err(why) => return unmatched(&why, None),
         };

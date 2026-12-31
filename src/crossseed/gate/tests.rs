@@ -4,11 +4,12 @@ use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use lemonfiber_ports::service::{Credential, CrossSeedClient};
 use serde_json::{json, Value};
 use tower::ServiceExt as _;
 
 use super::{reached_at, router, secrets, Gate, DOUBLED};
-use crate::crossseed::client::faked::{answering, seeds, web, within, Shared};
+use crate::crossseed::client::faked::{answering, clients, seeds, within, Shared};
 use crate::crossseed::results::{Instance, Results};
 use crate::crossseed::testing::{a_torrent, seeded, Directory};
 use crate::crossseed::torrent::described;
@@ -51,7 +52,7 @@ async fn way(name: &str, protocol: &str) -> Way {
         .is_ok());
     assert!(secrets::made(&directory.0).await.is_ok());
     let results = Arc::new(Results::kept_in(&directory.0));
-    let gate = Gate::new(web(), &directory.0, &directory.0, Arc::clone(&results));
+    let gate = Gate::new(clients(), &directory.0, &directory.0, Arc::clone(&results));
     Way {
         directory,
         gate: Arc::new(gate),
@@ -473,6 +474,43 @@ async fn transmission_is_held_to_the_same() {
     assert_eq!(way.took(), 1);
 }
 
+/// Another client handed is signed in to anew: a wrong password passes nothing on, however well
+/// the one before was taken, and is presented once.
+#[tokio::test]
+async fn nothing_of_one_client_is_told_of_another_or_of_another_account() {
+    let way = way("gate-another", "qbittorrent").await;
+    let again = a_torrent("again", &FILM, &[ONE]);
+    assert_eq!(way.adds(&again, "").await.0, StatusCode::CONFLICT);
+    let wiring = Wiring::in_directory(&way.directory.0);
+    let first = wiring.given().await;
+    let wrong = Given {
+        client: first.client.clone().map(|client| CrossSeedClient {
+            credential: Credential::UserPass {
+                username: "operator".to_owned(),
+                password: "another".to_owned(),
+            },
+            ..client
+        }),
+        indexers: None,
+    };
+    assert!(wiring.keep(&wrong).await.is_ok());
+    for _ in 0..6 {
+        let answered = way.called(Instance::Live, "app/version", nothing()).await;
+        assert_eq!(answered.0, StatusCode::BAD_GATEWAY);
+        assert_eq!(way.adds(&again, "").await.0, StatusCode::CONFLICT);
+    }
+    assert_eq!((way.times("login"), way.took()), (2, 0));
+
+    let another = Shared::default();
+    let given = Given {
+        client: Some(answering("qbittorrent", &another).await),
+        indexers: None,
+    };
+    assert!(wiring.keep(&given).await.is_ok());
+    assert_eq!(way.adds(&again, "").await.0, StatusCode::OK);
+    assert_eq!(within(&another, |held| held.added.len()), 1);
+}
+
 /// Of what cross-seed kept, the one file of a torrent refused as doubled goes, and nothing
 /// else; and one taken later is kept as any other.
 #[tokio::test]
@@ -511,7 +549,7 @@ async fn the_file_kept_of_a_doubled_torrent_goes_and_no_other() {
 
     within(&way.client, |held| held.torrents.clear());
     let again = Gate::new(
-        web(),
+        clients(),
         &way.directory.0,
         &way.directory.0,
         Arc::clone(&way.results),

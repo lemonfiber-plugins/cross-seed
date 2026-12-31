@@ -155,7 +155,10 @@ impl Record {
                     status: row.get(3)?,
                 })
             })
-            .and_then(Iterator::collect)?;
+            .and_then(Iterator::collect::<Result<Vec<Indexer>, _>>)?;
+        for one in &indexers {
+            lemonfiber_adapter_kit::presented(&one.key);
+        }
         Ok(indexers)
     }
 

@@ -177,7 +177,7 @@ async fn a_test_that_ends_before_the_indexers_are_searched_says_none_was() {
         ("/api/webhook", Answer::reply(500, "it is stopping")),
     ]);
     let refused = handed(refusing, &directory, vec![film()]).await;
-    assert!(unsearched(refused.test_match(0).await).contains("it is stopping"));
+    assert!(unsearched(refused.test_match(0).await).ends_with("answered 500"));
 
     let clientless = Given {
         client: Some(lemonfiber_ports::service::CrossSeedClient {

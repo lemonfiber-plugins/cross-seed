@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use lemonfiber_adapter_kit::{Kit, Readiness};
-use lemonfiber_contract::adapter::{About, Release};
+use lemonfiber_contract::adapter::{About, Release, Statement};
 use lemonfiber_contract::capabilities::torrent;
+use lemonfiber_contract::Spoken;
 
 use crate::crossseed::{gate, own_file, results, CrossSeed};
 
@@ -41,24 +42,28 @@ pub const UPSTREAM: &str = "cross-seed";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
-/// The minor of its contract it answers up to, as its manifest declares it.
-pub const MINOR: u32 = 1;
+/// The minor of `torrent.crossseed` this adapter knows every operation and field up to.
+const CROSSSEED_MINOR: u32 = 1;
 
-/// What this adapter says it is: the contract it speaks and the release it supports.
-#[must_use]
-pub fn about() -> About {
-    About {
-        speaks: vec![lemonfiber_contract::spoken_at(
-            torrent::crossseed::CAPABILITY,
-            torrent::crossseed::MAJOR,
-            MINOR,
-        )],
-        upstream: UPSTREAM.to_owned(),
+/// Each contract this adapter speaks, offering every operation of it.
+const SPEAKS: &[Spoken] = &[torrent::crossseed::speaking(CROSSSEED_MINOR)];
+
+/// What this adapter states of itself: what it speaks and offers, and the release it supports.
+fn statement() -> Statement {
+    Statement {
+        speaks: SPEAKS,
+        upstream: UPSTREAM,
         releases: vec![Release {
             version: RELEASE.to_owned(),
             digest: DIGEST.to_owned(),
         }],
     }
+}
+
+/// What this adapter says it is.
+#[must_use]
+pub fn about() -> About {
+    statement().about()
 }
 
 /// The contract, served from `crossseed` under `key`, ready while cross-seed answers.
@@ -69,7 +74,7 @@ pub fn kit(key: String, crossseed: Arc<CrossSeed>) -> Kit {
         let asked = Arc::clone(&asked);
         Box::pin(async move { asked.answers().await })
     });
-    Kit::new(key, about())
+    Kit::new(key, statement())
         .ready_when(ready)
         .serving(torrent::crossseed::served(crossseed))
 }

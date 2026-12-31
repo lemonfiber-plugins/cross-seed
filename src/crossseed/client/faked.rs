@@ -14,6 +14,7 @@ use base64::Engine as _;
 use lemonfiber_ports::service::{Credential, CrossSeedClient, Protocol};
 use serde_json::{json, Value};
 
+use super::signing::SigningIn;
 use super::Torrent;
 use crate::crossseed::torrent::{described, Described};
 
@@ -93,7 +94,12 @@ pub fn whole(name: &str, info_hash: &str, directory: &str, size: u64) -> Torrent
     }
 }
 
-/// The client a test asks torrent clients with, keeping no connection between requests.
+/// Torrent clients none of which is signed in to yet.
+pub fn clients() -> Arc<SigningIn> {
+    Arc::new(SigningIn::over(web()))
+}
+
+/// The web client a test asks torrent clients over, keeping no connection between requests.
 pub fn web() -> reqwest::Client {
     lemonfiber_adapter_kit::web::client_builder()
         .pool_max_idle_per_host(0)
@@ -167,7 +173,8 @@ fn let_go(client: &Shared, info_hash: &str) {
     });
 }
 
-async fn login(body: String) -> Response {
+async fn login(State(client): State<Shared>, body: String) -> Response {
+    noted(&client, "login");
     if body == format!("username={USERNAME}&password={PASSWORD}") {
         let cookie = [("set-cookie", format!("SID={SESSION}; HttpOnly; path=/"))];
         return (StatusCode::NO_CONTENT, cookie).into_response();
@@ -205,10 +212,15 @@ async fn info(State(client): State<Shared>, headers: HeaderMap) -> Response {
     Json(listed).into_response()
 }
 
+/// Note `call` as one the client took.
+fn noted(client: &Shared, call: &str) {
+    within(client, |held| held.calls.push(call.to_owned()));
+}
+
 /// Whether the client answers this `call`, which it notes, as though it let go of the session.
 fn forgot(client: &Shared, call: &str) -> bool {
+    noted(client, call);
     within(client, |held| {
-        held.calls.push(call.to_owned());
         let forgets = held.forgets > 0;
         held.forgets = held.forgets.saturating_sub(1);
         forgets

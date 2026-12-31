@@ -191,6 +191,18 @@ impl Results {
         held.iter().any(|one| one.eq_ignore_ascii_case(info_hash))
     }
 
+    /// Forget each torrent refused as its data seeds already: another client is handed, which
+    /// said nothing of any.
+    pub async fn none_doubled(&self) {
+        let held = {
+            let mut held = self.doubled.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut *held)
+        };
+        if !held.is_empty() {
+            let _ = self.written(DOUBLED, b"[]".to_vec()).await;
+        }
+    }
+
     /// Note whether the torrent `info_hash` was refused as its data seeds on its tracker
     /// already, kept where that is news and it can be.
     pub async fn doubled(&self, info_hash: &str, refused: bool) {

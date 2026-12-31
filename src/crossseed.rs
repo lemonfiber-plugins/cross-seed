@@ -28,7 +28,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use lemonfiber_adapter_kit::shared::{Shared, SharedName};
+use lemonfiber_adapter_kit::endpoint::Endpoint;
+use lemonfiber_adapter_kit::guarding::own;
+use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
+use lemonfiber_adapter_kit::signing::Judged;
 use lemonfiber_ports::http::{Http, Method, Request, Response};
 use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
@@ -39,7 +42,8 @@ use lemonfiber_ports::service::{
     CROSS_SEED_TEST_FILE,
 };
 
-use self::client::{Torrent, TorrentClient};
+use self::client::signing::{judged, SigningIn};
+use self::client::Torrent;
 use self::gate::{secrets, Gate};
 use self::own_file::{unmatched, Offered, Rehearsal, Testing};
 use self::pass::{Kept, Started, EVERY};
@@ -82,6 +86,20 @@ pub const LINK_DIRECTORY: &str = "/data/downloads/cross-seed";
 /// as its configuration says.
 const OUTPUT: &str = "output";
 
+/// What is said where the pass that was started could not be kept.
+const PASS_UNKEPT: &str = "the pass could not be kept";
+
+/// What is said where what cross-seed is handed could not be written.
+const HANDED_UNWRITTEN: &str = "what it is handed could not be written";
+
+/// Each reason a file could not be written for that is said.
+const UNWRITTEN_FOR: [&str; 4] = [
+    "Permission denied",
+    "No space left on device",
+    "Read-only file system",
+    "is a link or not a plain file",
+];
+
 /// How long the rehearsal is given to search every indexer for one item.
 const SEARCHED_WITHIN: Duration = Duration::from_secs(20);
 
@@ -113,7 +131,8 @@ pub struct CrossSeed {
     configuration: PathBuf,
     data: PathBuf,
     http: Arc<dyn Http>,
-    web: reqwest::Client,
+    endpoint: Endpoint,
+    clients: Arc<SigningIn>,
     offered: Arc<Offered>,
     gate: Arc<Gate>,
     results: Arc<Results>,
@@ -133,19 +152,21 @@ impl CrossSeed {
         data: &Path,
     ) -> Self {
         let results = Arc::new(Results::kept_in(configuration));
+        let clients = Arc::new(SigningIn::over(web));
         let gate = Gate::new(
-            web.clone(),
+            Arc::clone(&clients),
             configuration,
             &live.directory,
             Arc::clone(&results),
         );
         Self {
+            endpoint: Endpoint::new(Arc::clone(&http), &*live.at, SERVICE),
             live,
             rehearsal,
             configuration: configuration.to_path_buf(),
             data: data.to_path_buf(),
             http,
-            web,
+            clients,
             offered: Arc::default(),
             gate: Arc::new(gate),
             results,
@@ -244,6 +265,13 @@ impl CrossSeed {
         }
     }
 
+    /// A refusal of `what`, which could not be written for `why`, by the reasons a person can act
+    /// on.
+    fn unwritten(&self, what: &'static str, why: &Unshared) -> Failure {
+        self.endpoint
+            .refused_for(what, &why.to_string(), &UNWRITTEN_FOR)
+    }
+
     /// The key cross-seed answers its API to, as the core last wrote it.
     fn key(&self) -> Result<String, Failure> {
         lemonfiber_adapter_kit::upstream_in(&self.configuration)
@@ -265,7 +293,7 @@ impl CrossSeed {
             self.kept
                 .write(read)
                 .await
-                .map_err(|why| refused(&why.to_string()))?;
+                .map_err(|why| self.unwritten(PASS_UNKEPT, &why))?;
         }
         Ok(Some(read))
     }
@@ -442,9 +470,7 @@ impl CrossSeed {
     ) -> Result<Handed, Failure> {
         let mut given = self.wiring.given().await;
         change(&mut given);
-        let unwritten = |why: lemonfiber_adapter_kit::shared::Unshared| {
-            refused(&format!("what it is handed could not be written: {why}"))
-        };
+        let unwritten = |why: Unshared| self.unwritten(HANDED_UNWRITTEN, &why);
         if !dry_run {
             secrets::made(&self.configuration)
                 .await
@@ -460,8 +486,8 @@ impl CrossSeed {
                 .results
                 .path_for(instance)
                 .map(|path| format!("{}{path}", crate::adapter::REACHED_AT));
-            let text = wiring::rendered(&given, instance, &secret, webhook.as_deref())
-                .map_err(|why| refused(&why))?;
+            let text =
+                wiring::rendered(&given, instance, &secret, webhook.as_deref()).map_err(refused)?;
             let held = tokio::fs::read(upstream.directory.join(wiring::FILE))
                 .await
                 .ok();
@@ -522,7 +548,7 @@ impl CrossSeed {
             })
         } else {
             let form = form(&[("username", username), ("password", password)]);
-            self.sent(
+            let login = self.sent(
                 Method::Post,
                 format!("{origin}/api/v2/auth/login"),
                 vec![(
@@ -530,9 +556,20 @@ impl CrossSeed {
                     "application/x-www-form-urlencoded".to_owned(),
                 )],
                 Some(form),
-            )
-            .await
-            .map(|answer| match (answer.status, answer.body.trim()) {
+            );
+            let presented = self
+                .clients
+                .presenting((username, password), login, |answer| {
+                    answer
+                        .as_ref()
+                        .map_or(Judged::Away, |answer| judged(answer.status, takes(answer)))
+                })
+                .await;
+            let answered = match presented {
+                Ok(answered) => answered,
+                Err(why) => return refused(why),
+            };
+            answered.map(|answer| match (answer.status, answer.body.trim()) {
                 (204, _) | (200, "Ok.") => CredentialTaken::Accepted,
                 (200, _) => refused("it refused the username and password"),
                 (status, _) => refused(&format!("it answered {status}")),
@@ -567,7 +604,7 @@ impl CrossSeed {
         }
         let contents = tokio::fs::read(&held)
             .await
-            .map_err(|why| format!("the file to test with could not be read: {why}"))?;
+            .map_err(|why| format!("the file to test with could not be read: {}", why.kind()))?;
         Ok((directory.display().to_string(), contents))
     }
 
@@ -623,7 +660,7 @@ impl CrossSeeding for CrossSeed {
                 ended: None,
             })
             .await
-            .map_err(|why| refused(&why.to_string()))?;
+            .map_err(|why| self.unwritten(PASS_UNKEPT, &why))?;
         Ok(CrossSeedStarted::Started)
     }
 
@@ -703,7 +740,7 @@ impl CrossSeeding for CrossSeed {
         let Some(client) = self.wiring.given().await.client else {
             return Ok(CrossSeedTested::NothingHeld);
         };
-        let held = match TorrentClient::signed_in(self.web.clone(), &client).await {
+        let held = match self.clients.signed_in(&client).await {
             Ok(mut client) => client.held().await,
             Err(why) => Err(why),
         };
@@ -728,7 +765,9 @@ impl CrossSeeding for CrossSeed {
         let since = now().saturating_mul(1000);
         let taken = self.asked_for(&item).await?;
         if !(200..300).contains(&taken.status) {
-            return unsearched(&answered(taken.status, &taken.body));
+            return Ok(CrossSeedTested::Unsearched {
+                why: format!("cross-seed's rehearsal answered {}", taken.status),
+            });
         }
         let found = self.found(&item, since).await?;
         Ok(match found {
@@ -758,7 +797,7 @@ impl CrossSeeding for CrossSeed {
         }
         let testing = Testing {
             http: Arc::clone(&self.http),
-            web: self.web.clone(),
+            clients: Arc::clone(&self.clients),
             client,
             rehearsal: Rehearsal {
                 at: self.rehearsal.at.clone(),
@@ -769,18 +808,25 @@ impl CrossSeeding for CrossSeed {
             contents,
             directory,
         };
-        let tested = tokio::spawn(testing.run()).await;
+        let tested = lemonfiber_adapter_kit::spawned(testing.run()).await;
         Ok(tested.unwrap_or_else(|_| unmatched("the test ended before it was done", None)))
     }
 
     async fn use_client(&self, given: &CrossSeedClient) -> Result<Handed, Failure> {
-        wiring::client_url(given).map_err(|why| refused(&why))?;
+        wiring::client_url(given).map_err(refused)?;
         let client = CrossSeedClient {
             dry_run: false,
             ..given.clone()
         };
-        self.handing(given.dry_run, |handed| handed.client = Some(client))
-            .await
+        let before = self.wiring.given().await.client;
+        let is_another = before.is_some_and(|before| before != client);
+        let handed = self
+            .handing(given.dry_run, |handed| handed.client = Some(client))
+            .await?;
+        if is_another && !given.dry_run {
+            self.results.none_doubled().await;
+        }
+        Ok(handed)
     }
 
     async fn use_indexers(&self, given: &CrossSeedIndexers) -> Result<Handed, Failure> {
@@ -834,6 +880,11 @@ fn instant(seconds: i64) -> Instant {
     Instant::from_seconds(u64::try_from(seconds).unwrap_or_default())
 }
 
+/// Whether qBittorrent answering a sign-in with `answer` takes the account.
+fn takes(answer: &Response) -> bool {
+    matches!((answer.status, answer.body.trim()), (204, _) | (200, "Ok."))
+}
+
 /// `pairs` as a form body is encoded.
 fn form(pairs: &[(&str, &str)]) -> String {
     reqwest::Url::parse_with_params("http://form.invalid/", pairs)
@@ -849,16 +900,21 @@ fn answered(status: u16, said: &str) -> Failure {
             service: SERVICE.to_owned(),
         },
         404 => refused("its search job is turned off"),
-        _ if said.is_empty() => refused(&format!("it answered {status}")),
-        _ => refused(said),
+        _ if said.is_empty() => refusing(format!("it answered {status}")),
+        _ => refusing(said.to_owned()),
     }
 }
 
+/// A refusal for `why`, in the adapter's own words.
+fn refused(why: &'static str) -> Failure {
+    refusing(own(why))
+}
+
 /// A refusal saying `detail`.
-fn refused(detail: &str) -> Failure {
+fn refusing(detail: String) -> Failure {
     Failure::Refused {
         service: SERVICE.to_owned(),
-        detail: detail.to_owned(),
+        detail,
     }
 }
 
@@ -874,7 +930,11 @@ fn unavailable() -> Failure {
 fn unread(why: Unread) -> Failure {
     match why {
         Unread::Closed => unavailable(),
-        Unread::Failed(why) => refused(&format!("its record could not be read: {why}")),
+        Unread::Failed(why) => {
+            let code = why.sqlite_error_code();
+            eprintln!("cross-seed-adapter: cross-seed's record could not be read: {code:?}");
+            refused("its record could not be read")
+        }
     }
 }
 

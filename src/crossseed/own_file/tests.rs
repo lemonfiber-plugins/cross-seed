@@ -9,7 +9,7 @@ use lemonfiber_ports::service::{
 use tower::ServiceExt as _;
 
 use super::{router, Offered, Rehearsal, Testing, OFFERED, OFFERING};
-use crate::crossseed::client::faked::{answering, web, whole, within, Shared};
+use crate::crossseed::client::faked::{answering, clients, whole, within, Shared};
 use crate::crossseed::testing::Directory;
 use crate::crossseed::torrent::made;
 use crate::crossseed::wiring::{QBITTORRENT, TRANSMISSION};
@@ -26,7 +26,7 @@ async fn testing(
     let http = Fake::always(answer);
     let testing = Testing {
         http: http.clone(),
-        web: web(),
+        clients: clients(),
         client: answering(protocol, client).await,
         rehearsal: Rehearsal {
             at: "http://cross-seed-rehearsal:2468".to_owned(),

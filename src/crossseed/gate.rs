@@ -21,11 +21,13 @@ use axum::Router;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use lemonfiber_adapter_kit::same_secret;
+use lemonfiber_adapter_kit::signing::Session;
 use lemonfiber_ports::service::CrossSeedClient;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use self::seeding::Seeds;
+use super::client::signing::SigningIn;
 use super::client::TorrentClient;
 use super::record::Record;
 use super::results::{Instance, Results};
@@ -121,34 +123,47 @@ struct Form {
 /// The way through to the torrent client last handed.
 pub struct Gate {
     wiring: Wiring,
-    web: reqwest::Client,
+    clients: Arc<SigningIn>,
     configuration: PathBuf,
     record: Record,
     output: PathBuf,
     results: Arc<Results>,
-    signed_in: Mutex<Option<(CrossSeedClient, TorrentClient)>>,
-    seeds: Mutex<Seeds>,
+    opened: Session<Opened>,
+}
+
+/// A torrent client signed in to, with what was learned of it: nothing of either is told of
+/// another client, or of another account.
+#[derive(Clone)]
+struct Opened {
+    given: CrossSeedClient,
+    client: TorrentClient,
+    seeds: Arc<Mutex<Seeds>>,
+}
+
+impl PartialEq for Opened {
+    fn eq(&self, other: &Self) -> bool {
+        self.given == other.given && self.client.is_in_the_session_of(&other.client)
+    }
 }
 
 impl Gate {
-    /// The way through to the client kept in `configuration`, asked over `web`, for the
+    /// The way through to the client kept in `configuration`, signed in to by `clients`, for the
     /// cross-seed whose configuration directory is `live`, refusals told to `results`.
     #[must_use]
     pub fn new(
-        web: reqwest::Client,
+        clients: Arc<SigningIn>,
         configuration: &Path,
         live: &Path,
         results: Arc<Results>,
     ) -> Self {
         Self {
             wiring: Wiring::in_directory(configuration),
-            web,
+            clients,
             configuration: configuration.to_path_buf(),
             record: Record::in_directory(live),
             output: live.join(super::OUTPUT),
             results,
-            signed_in: Mutex::default(),
-            seeds: Mutex::default(),
+            opened: Session::default(),
         }
     }
 
@@ -157,37 +172,48 @@ impl Gate {
         secrets::of(&self.configuration, instance).is_some_and(|mine| same_secret(&mine, offered))
     }
 
-    /// The client last handed, signed in to: anew where another was handed since, or `anew`.
-    async fn client(&self, anew: bool) -> Result<TorrentClient, String> {
+    /// The client last handed, signed in to: anew where another was handed since, or where
+    /// `stale` is the session it let go of.
+    async fn opened(&self, stale: Option<&Opened>) -> Result<Opened, String> {
         let given = self.wiring.given().await.client;
         let given = given.ok_or("no torrent client is handed to it")?;
-        let mut held = self.signed_in.lock().await;
-        if let Some((_, client)) = held.as_ref().filter(|(to, _)| *to == given && !anew) {
-            return Ok(client.clone());
-        }
-        let client = TorrentClient::signed_in(self.web.clone(), &given).await?;
-        *held = Some((given, client.clone()));
-        Ok(client)
+        let account = serde_json::to_string(&given).unwrap_or_default();
+        let opening = async {
+            let client = self.clients.signed_in(&given).await?;
+            let same = stale.filter(|stale| stale.given == given);
+            Ok(Opened {
+                seeds: same.map(|same| Arc::clone(&same.seeds)).unwrap_or_default(),
+                given: given.clone(),
+                client,
+            })
+        };
+        self.opened.open(&[&account], stale, opening).await
     }
 
     /// What qBittorrent answers `call`, given `body` of `kind`, signed in to again where it
     /// let go of the session.
     async fn passed(&self, call: &str, kind: &str, body: Bytes) -> Result<Response, String> {
-        let client = self.client(false).await?;
-        let answer = client.passed(call, kind, body.clone()).await?;
+        let opened = self.opened(None).await?;
+        let answer = opened.client.passed(call, kind, body.clone()).await?;
         if answer.status() == StatusCode::FORBIDDEN {
-            let client = self.client(true).await?;
-            return relayed(client.passed(call, kind, body).await?).await;
+            let anew = self.opened(Some(&opened)).await?;
+            return relayed(anew.client.passed(call, kind, body).await?).await;
         }
         relayed(answer).await
     }
 
-    /// Whether the data of `torrent` seeds on its tracker already, as the client answers now.
+    /// Whether the data of `torrent` seeds on its tracker already, as the client `opened` answers
+    /// now, `seeds` being what is known of it.
     ///
     /// # Errors
     ///
     /// Why that cannot be told.
-    async fn doubled(&self, seeds: &mut Seeds, torrent: &Described) -> Result<bool, String> {
+    async fn doubled(
+        &self,
+        opened: &Opened,
+        seeds: &mut Seeds,
+        torrent: &Described,
+    ) -> Result<bool, String> {
         if torrent.hosts.is_empty() {
             return Ok(false);
         }
@@ -195,10 +221,10 @@ impl Gate {
             .record
             .hosts_beside(&torrent.hosts)
             .map_err(|_| "cross-seed's record of its trackers could not be read".to_owned())?;
-        let mut client = self.client(false).await?;
+        let mut client = opened.client.clone();
         match seeds.hold(&mut client, torrent, &hosts).await {
             Err(_) => {
-                let mut client = self.client(true).await?;
+                let mut client = self.opened(Some(opened)).await?.client;
                 seeds.hold(&mut client, torrent, &hosts).await
             }
             told => told,
@@ -217,8 +243,9 @@ impl Gate {
         F: std::future::Future<Output = Result<(Response, bool), String>>,
     {
         let torrent = described(metainfo).ok_or("it is not a torrent")?;
-        let mut seeds = self.seeds.lock().await;
-        let doubled = self.doubled(&mut seeds, &torrent).await?;
+        let opened = self.opened(None).await?;
+        let mut seeds = opened.seeds.lock().await;
+        let doubled = self.doubled(&opened, &mut seeds, &torrent).await?;
         self.results.doubled(&torrent.info_hash, doubled).await;
         if doubled {
             return Err(DOUBLED.to_owned());
@@ -393,7 +420,7 @@ async fn filled(request: axum::extract::Request) -> Result<Form, String> {
         } else if FILLED.contains(&name.as_str()) {
             fields.push((name, field.text().await.map_err(unread)?));
         } else if name != FILLER {
-            return Err(format!("it adds with {name}, which cross-seed does not"));
+            return Err("it adds with a field cross-seed does not fill in".to_owned());
         }
     }
     let metainfo = metainfo.ok_or("it adds no torrent")?;
@@ -409,9 +436,11 @@ async fn adding(gate: &Gate, request: axum::extract::Request) -> Response {
     let Form { metainfo, fields } = form;
     let added = gate
         .added(&metainfo, || async {
-            let mut answer = gate.client(false).await?.adds(&metainfo, &fields).await?;
+            let opened = gate.opened(None).await?;
+            let mut answer = opened.client.adds(&metainfo, &fields).await?;
             if answer.status() == StatusCode::FORBIDDEN {
-                answer = gate.client(true).await?.adds(&metainfo, &fields).await?;
+                let anew = gate.opened(Some(&opened)).await?;
+                answer = anew.client.adds(&metainfo, &fields).await?;
             }
             let taken = answer.status().is_success();
             Ok((relayed(answer).await?, taken))
@@ -471,7 +500,8 @@ async fn transmission(
 
 /// What Transmission answers `method` given `arguments`.
 async fn calling(gate: &Gate, method: &str, arguments: &Value) -> Result<Value, String> {
-    gate.client(false).await?.called(method, arguments).await
+    let mut client = gate.opened(None).await?.client;
+    client.called(method, arguments).await
 }
 
 /// What `answered` is said as, in Transmission's words.

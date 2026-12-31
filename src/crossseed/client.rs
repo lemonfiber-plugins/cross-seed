@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use lemonfiber_ports::service::{Credential, CrossSeedClient};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::gate::seeding::Seeding;
 use super::torrent::host;
 use super::wiring::{TRANSMISSION, TRANSMISSION_RPC};
+
+pub mod signing;
 
 /// The tag cross-seed puts on each torrent it adds.
 const TAG: &str = "cross-seed";
@@ -45,12 +46,22 @@ pub struct Torrent {
 }
 
 /// How the client is asked, once signed in to.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 enum Session {
     /// qBittorrent, with the cookie its login gave.
     Qbittorrent { cookie: String },
     /// Transmission, with the credential it takes.
     Transmission { credential: String },
+}
+
+impl Session {
+    /// Transmission asked as `username` with `password`.
+    fn transmission(username: &str, password: &str) -> Self {
+        let pair = STANDARD.encode(format!("{username}:{password}"));
+        Self::Transmission {
+            credential: format!("Basic {pair}"),
+        }
+    }
 }
 
 /// A torrent client signed in to.
@@ -167,52 +178,10 @@ pub fn silent(_: reqwest::Error) -> String {
 }
 
 impl TorrentClient {
-    /// `client`, signed in to over `web`.
-    ///
-    /// # Errors
-    ///
-    /// Why it could not be.
-    pub async fn signed_in(web: reqwest::Client, client: &CrossSeedClient) -> Result<Self, String> {
-        let Credential::UserPass { username, password } = &client.credential else {
-            return Err(
-                "it signs in to the torrent client with a username and password".to_owned(),
-            );
-        };
-        let origin = format!("http://{}:{}", client.host, client.port);
-        if client.protocol.0 == TRANSMISSION {
-            let pair = STANDARD.encode(format!("{username}:{password}"));
-            return Ok(Self {
-                web,
-                origin,
-                session: Session::Transmission {
-                    credential: format!("Basic {pair}"),
-                },
-                named: String::new(),
-            });
-        }
-        let answer = web
-            .post(format!("{origin}{QBITTORRENT_API}/auth/login"))
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body(super::form(&[
-                ("username", username),
-                ("password", password),
-            ]))
-            .send()
-            .await
-            .map_err(silent)?;
-        let cookie = answer
-            .headers()
-            .get(reqwest::header::SET_COOKIE)
-            .and_then(|set| set.to_str().ok())
-            .and_then(|set| set.split(';').next())
-            .map(str::to_owned)
-            .ok_or("the torrent client refused the username and password")?;
-        Ok(Self {
-            web,
-            origin,
-            session: Session::Qbittorrent { cookie },
-            named: String::new(),
-        })
+    /// Whether `other` is in the very session this one is in.
+    #[must_use]
+    pub fn is_in_the_session_of(&self, other: &Self) -> bool {
+        self.session == other.session
     }
 
     /// Every torrent the client holds.

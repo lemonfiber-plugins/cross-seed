@@ -84,6 +84,25 @@ pub struct Given {
     pub indexers: Option<Vec<TorznabFeed>>,
 }
 
+impl Given {
+    /// Keep the client's password and each indexer's key out of every refusal of the operation
+    /// under way.
+    fn presented(&self) {
+        let password = self.client.iter().map(|client| match &client.credential {
+            Credential::UserPass { password, .. } => password.as_str(),
+            _ => "",
+        });
+        let keys = self
+            .indexers
+            .iter()
+            .flatten()
+            .map(|feed| feed.api_key.as_str());
+        password
+            .chain(keys)
+            .for_each(lemonfiber_adapter_kit::presented);
+    }
+}
+
 /// What was last handed, kept in the adapter's configuration directory.
 pub struct Wiring {
     directory: PathBuf,
@@ -103,7 +122,9 @@ impl Wiring {
         let Ok(bytes) = tokio::fs::read(self.directory.join(GIVEN)).await else {
             return Given::default();
         };
-        serde_json::from_slice(&bytes).unwrap_or_default()
+        let given: Given = serde_json::from_slice(&bytes).unwrap_or_default();
+        given.presented();
+        given
     }
 
     /// Keep `given`.
@@ -153,18 +174,14 @@ pub fn feed_at(feed: &TorznabFeed) -> Option<String> {
 /// # Errors
 ///
 /// Why `client` is none cross-seed can add to.
-pub fn client_url(client: &CrossSeedClient) -> Result<Url, String> {
+pub fn client_url(client: &CrossSeedClient) -> Result<Url, &'static str> {
     let path = match client.protocol.0.as_str() {
         QBITTORRENT => "",
         TRANSMISSION => TRANSMISSION_RPC,
-        other => {
-            return Err(format!(
-                "it adds to qBittorrent or Transmission, not {other}"
-            ))
-        }
+        _ => return Err("it adds to qBittorrent or Transmission alone"),
     };
     let Credential::UserPass { username, password } = &client.credential else {
-        return Err("it signs in to the torrent client with a username and password".to_owned());
+        return Err("it signs in to the torrent client with a username and password");
     };
     Url::parse(&format!("http://{}:{}{path}", client.host, client.port))
         .ok()
@@ -173,7 +190,7 @@ pub fn client_url(client: &CrossSeedClient) -> Result<Url, String> {
             url.set_password(Some(password)).ok()?;
             Some(url)
         })
-        .ok_or_else(|| format!("{}:{} is not an address", client.host, client.port))
+        .ok_or("where the torrent client is reached is not an address")
 }
 
 /// The torrent client as `instance` lists it: its protocol, `readonly:` where it is only read,
@@ -182,7 +199,7 @@ fn client_entry(
     client: &CrossSeedClient,
     instance: Instance,
     secret: &str,
-) -> Result<String, String> {
+) -> Result<String, &'static str> {
     client_url(client)?;
     let only = match instance {
         Instance::Live => "",
@@ -194,10 +211,10 @@ fn client_entry(
 }
 
 /// The feed as cross-seed lists it: its address with its key.
-fn feed_entry(feed: &TorznabFeed) -> Result<String, String> {
+fn feed_entry(feed: &TorznabFeed) -> Result<String, &'static str> {
     Url::parse_with_params(&feed.url, [("apikey", feed.api_key.as_str())])
         .map(String::from)
-        .map_err(|_| format!("the feed of {} is not an address", feed.name))
+        .map_err(|_| "where an indexer's feed is reached is not an address")
 }
 
 /// The file `instance` reads what is handed from, with `given`, reaching the torrent client
@@ -211,7 +228,7 @@ pub fn rendered(
     instance: Instance,
     secret: &str,
     webhook: Option<&str>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, &'static str> {
     let mut told = matching();
     if let Some(client) = &given.client {
         let adds = instance == Instance::Live;

@@ -24,8 +24,8 @@ fn hash(pair: &str) -> String {
 /// A way through that nothing takes, telling `results`.
 fn gate(results: &Arc<Results>) -> Arc<Gate> {
     let nowhere = Path::new("/nowhere");
-    let web = crate::crossseed::client::faked::web();
-    Arc::new(Gate::new(web, nowhere, nowhere, Arc::clone(results)))
+    let clients = crate::crossseed::client::faked::clients();
+    Arc::new(Gate::new(clients, nowhere, nowhere, Arc::clone(results)))
 }
 
 fn posted(result: &str, pairs: &[&str], trackers: &[&str]) -> String {

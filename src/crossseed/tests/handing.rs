@@ -186,7 +186,7 @@ async fn what_cross_seed_cannot_take_or_what_cannot_be_written_is_refused_and_no
 
     assert_eq!(
         refusal(crossseed.use_client(&handed_client("deluge", false)).await),
-        "it adds to qBittorrent or Transmission, not deluge"
+        "it adds to qBittorrent or Transmission alone"
     );
     assert_eq!(
         refusal(
@@ -194,7 +194,7 @@ async fn what_cross_seed_cannot_take_or_what_cannot_be_written_is_refused_and_no
                 .use_indexers(&handed_indexers("not an address"))
                 .await
         ),
-        "the feed of Tracker is not an address"
+        "where an indexer's feed is reached is not an address"
     );
     assert_eq!(told(&directory.0), None);
     read_only(&directory.0);
@@ -204,7 +204,34 @@ async fn what_cross_seed_cannot_take_or_what_cannot_be_written_is_refused_and_no
             .await,
     );
     writable(&directory.0);
-    assert!(unwritten.starts_with("what it is handed could not be written"));
+    assert_eq!(
+        unwritten,
+        "what it is handed could not be written: Permission denied"
+    );
+}
+
+#[tokio::test]
+async fn another_client_handed_has_refused_no_torrent_as_doubled() {
+    let directory = Directory::new("handed-another");
+    credential(&directory.0);
+    let kept = directory.0.join("doubled.json");
+    assert!(std::fs::write(&kept, r#"["a1"]"#).is_ok());
+    let crossseed = wired(Fake::silent(), &directory.0);
+    for (port, dry_run, doubled) in [
+        (8080, false, true),
+        (8080, false, true),
+        (8081, true, true),
+        (8081, false, false),
+        (8082, false, false),
+    ] {
+        let given = CrossSeedClient {
+            port,
+            ..handed_client("qbittorrent", dry_run)
+        };
+        assert!(crossseed.use_client(&given).await.is_ok());
+        assert_eq!(crossseed.results().is_doubled("a1"), doubled, "{port}");
+    }
+    assert_eq!(std::fs::read(&kept).ok().as_deref(), Some(b"[]".as_slice()));
 }
 
 /// cross-seed at `directory` started with what it is told now, as its configuration notes it.
